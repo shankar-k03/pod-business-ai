@@ -11,9 +11,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ConfigDict
-from backend.database import db, init_db, DATABASE_URL
-
 load_dotenv()
+
+from backend.database import db, init_db, DATABASE_URL
+from backend.model_router import generate as generate_model, model_health
 
 app = FastAPI(title=os.getenv("APP_NAME", "POD Business AI"), version="0.2.0")
 # This is a local-development default. Configure an explicit trusted origin before public deployment.
@@ -82,7 +83,7 @@ def home():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "POD Business AI", "version": app.version, "mode": "local-safe", "timestamp": now()}
+    return {"status": "ok", "app": "POD Business AI", "version": app.version, "mode": "local-safe", "timestamp": now(), "ai": model_health()}
 
 
 @app.get("/api/agents")
@@ -254,27 +255,17 @@ def decide_approval(approval_id: int, body: ApprovalIn):
 
 
 async def ask_configured_model(message: str) -> str | None:
-    base = os.getenv("AI_BASE_URL", "").strip().rstrip("/")
-    model = os.getenv("AI_MODEL", "").strip()
-    if not base or not model:
-        return None
-    headers = {"Content-Type": "application/json"}
-    key = os.getenv("AI_API_KEY", "").strip()
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
-    system = ("You are the strategy and operations assistant for a print-on-demand business. "
-              "Use only provided business facts. Clearly label assumptions and unknowns. "
-              "Never claim an action was performed unless an integration confirms it. "
-              "Do not publish, change live prices, spend money, issue refunds or delete live listings.")
-    try:
-        async with httpx.AsyncClient(timeout=float(os.getenv("AI_TIMEOUT_SECONDS", "45"))) as client:
-            response = await client.post(base + "/chat/completions", headers=headers,
-                json={"model": model, "messages":[{"role":"system","content":system},
-                                                   {"role":"user","content":message}]})
-            response.raise_for_status()
-            return response.json()["choices"][0]["message"]["content"]
-    except Exception as exc:
-        return f"AI model connection failed ({type(exc).__name__}). Check AI_BASE_URL / AI_MODEL. Safe advisor mode remains available."
+    system = (
+        "You are the strategy and operations assistant for a print-on-demand business. "
+        "Use only provided business facts. Clearly label assumptions and unknowns. "
+        "Never claim an action was performed unless an integration confirms it. "
+        "Do not publish, change live prices, spend money, issue refunds or delete live listings."
+    )
+    result = await generate_model(
+        [{"role": "system", "content": system}, {"role": "user", "content": message}],
+        task_class="complex",
+    )
+    return result.content if result else None
 
 
 @app.post("/api/chat")
@@ -312,34 +303,24 @@ def get_audit():
 
 
 async def ask_agent_model(department: str, task: str, business_context: str) -> str | None:
-    base = os.getenv("AI_BASE_URL", "").strip().rstrip("/")
-    model = os.getenv("AI_MODEL", "").strip()
-    if not base or not model:
-        return None
     from backend.agents import AGENTS
     role = next((item for item in AGENTS if item["id"] == department), None)
     role_description = role["name"] + ": " + "; ".join(role["responsibilities"]) if role else "CEO / Central Business Manager"
     system = (
         "You are a specialist inside POD Business AI. Your role is " + role_description + ". "
-        "Produce useful, practical work for a print-on-demand business. Separate verified facts, "
-        "assumptions and unknowns. Never fabricate current market trends, competitors, supplier costs, "
-        "platform rules, views, clicks, sales or orders. If external research is needed but no source "
-        "is supplied, provide a research plan and clearly say it is unverified. Create drafts only. "
-        "Never publish, change live prices, spend money, contact customers, issue refunds, order stock "
-        "or delete/unpublish live listings. Return clear headings and actionable steps."
+        "Produce practical work for a print-on-demand business. Separate verified facts, assumptions and unknowns. "
+        "Never fabricate market trends, competitors, supplier costs, platform rules, views, clicks, sales or orders. "
+        "If external research is needed without sources, provide a research plan and say it is unverified. "
+        "Create drafts only. Never publish, change live prices, spend money, contact customers, issue refunds, "
+        "order stock or delete/unpublish live listings. Return clear headings and actionable steps."
     )
-    try:
-        async with httpx.AsyncClient(timeout=float(os.getenv("AI_TIMEOUT_SECONDS", "45"))) as client:
-            response = await client.post(base + "/chat/completions",
-                headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + os.getenv("AI_API_KEY", "").strip()} if os.getenv("AI_API_KEY", "").strip() else {})},
-                json={"model": model, "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": "Task:\\n" + task + "\\n\\nBusiness context:\\n" + business_context}
-                ]})
-            response.raise_for_status()
-            return response.json()["choices"][0]["message"]["content"]
-    except Exception as exc:
-        return "Model unavailable (" + type(exc).__name__ + "). Configure AI_BASE_URL and AI_MODEL. No external action was taken."
+    routine = {"design", "seo", "marketing", "support", "product"}
+    result = await generate_model(
+        [{"role": "system", "content": system},
+         {"role": "user", "content": "Task:\n" + task + "\n\nBusiness context:\n" + business_context}],
+        task_class="routine" if department in routine else "complex",
+    )
+    return result.content if result else None
 
 
 @app.post("/api/agent/execute")
