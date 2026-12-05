@@ -18,8 +18,10 @@ IDENTIFIER_FIELDS = {
 
 
 def supabase_configured() -> bool:
-    return bool(os.getenv("SUPABASE_URL", "").strip() and
-                (os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")).strip())
+    key = next((os.getenv(name, "").strip() for name in (
+        "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_KEY"
+    ) if os.getenv(name, "").strip()), "")
+    return bool(os.getenv("SUPABASE_URL", "").strip() and key)
 
 
 class Repository:
