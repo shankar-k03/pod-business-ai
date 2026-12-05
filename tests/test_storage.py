@@ -19,3 +19,25 @@ def test_sqlite_repository_crud_and_aggregates(monkeypatch, tmp_path):
     assert repo.update("products", created["id"], {"status": "RESEARCHED"})["status"] == "RESEARCHED"
     assert repo.delete("products", created["id"])["id"] == created["id"]
     assert repo.count("products") == 0
+
+
+def test_repository_uses_supabase_transport_for_reads_and_writes():
+    class Remote:
+        def __init__(self):
+            self.calls = []
+        def list(self, table, **kwargs):
+            self.calls.append(("list", table, kwargs))
+            return [{"id": 9, "status": "IDEA"}]
+        def insert(self, table, values):
+            self.calls.append(("insert", table, values))
+            return {"id": 9, **values}
+        def count(self, table, filters=None):
+            self.calls.append(("count", table, filters))
+            return 1
+    remote = Remote()
+    repo = Repository(remote)
+    assert repo.mode == "supabase"
+    assert repo.list("products", limit=2)[0]["id"] == 9
+    assert repo.insert("products", {"name": "Remote Tee"})["id"] == 9
+    assert repo.count("products", {"status": "eq.IDEA"}) == 1
+    assert [call[0] for call in remote.calls] == ["list", "insert", "count"]

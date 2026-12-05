@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 from typing import Any, Mapping
 
 from backend.database import db
@@ -55,7 +54,7 @@ class Repository:
             return self.remote.list(table, filters=filters, limit=limit, columns=columns)
         where, values = self._where(filters)
         suffix = f" WHERE {where}" if where else ""
-        order = "" if table == "audit_log" else " ORDER BY id DESC"
+        order = " ORDER BY id DESC"
         cap = f" LIMIT {int(limit)}" if limit is not None else ""
         with db() as conn:
             return [dict(row) for row in conn.execute(
