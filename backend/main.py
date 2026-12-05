@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any
 
@@ -12,6 +13,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ConfigDict
 load_dotenv()
+
+ROOT = Path(__file__).resolve().parent.parent
 
 from backend.database import db, init_db, DATABASE_URL
 from backend.model_router import generate as generate_model, model_health
@@ -76,6 +79,27 @@ class AgentTaskIn(BaseModel):
     department: str | None = Field(default=None, max_length=40)
 
 
+class ProductUpdateIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    niche: str | None = Field(default=None, max_length=160)
+    selling_price: float | None = Field(default=None, ge=0)
+    unit_cost: float | None = Field(default=None, ge=0)
+
+
+class OrderIn(BaseModel):
+    external_id: str | None = Field(default=None, max_length=160)
+    product_name: str = Field(min_length=1, max_length=160)
+    status: str = Field(default="NEW", max_length=40)
+    revenue: float = Field(default=0, ge=0)
+    cost: float = Field(default=0, ge=0)
+
+
+class OrderUpdateIn(BaseModel):
+    status: str | None = Field(default=None, max_length=40)
+    revenue: float | None = Field(default=None, ge=0)
+    cost: float | None = Field(default=None, ge=0)
+
+
 @app.get("/")
 def home():
     return FileResponse(ROOT / "frontend" / "index.html")
@@ -128,6 +152,46 @@ def add_product(item: ProductIn):
         audit(conn, "owner", "product.created", {"product_id": product_id, "name": item.name})
         conn.commit()
         return {"id": product_id, "message": "Product idea saved."}
+
+
+@app.patch("/api/products/{product_id}")
+def edit_product(product_id: int, body: ProductUpdateIn):
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(400, "Provide at least one product field to update.")
+    if "name" in changes and changes["name"] is not None:
+        changes["name"] = changes["name"].strip()
+        if not changes["name"]:
+            raise HTTPException(400, "Product name cannot be empty.")
+    if "niche" in changes and changes["niche"] is not None:
+        changes["niche"] = changes["niche"].strip()
+    stamp = now()
+    assignments = [f"{key}=?" for key in changes]
+    values = list(changes.values())
+    assignments.append("updated_at=?")
+    values.extend([stamp, product_id])
+    with db() as conn:
+        row = conn.execute("SELECT id FROM products WHERE id=?", (product_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Product not found")
+        conn.execute(f"UPDATE products SET {','.join(assignments)} WHERE id=?", values)
+        audit(conn, "owner", "product.updated", {"product_id": product_id, "fields": list(changes)})
+        conn.commit()
+    return {"id": product_id, "message": "Product updated."}
+
+
+@app.delete("/api/products/{product_id}")
+def delete_product(product_id: int):
+    with db() as conn:
+        row = conn.execute("SELECT id,status,name FROM products WHERE id=?", (product_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Product not found")
+        if row["status"] not in {"IDEA", "RESEARCHED", "DESIGNED", "DRAFT", "ARCHIVED"}:
+            raise HTTPException(409, "Only unpublished or archived products can be deleted.")
+        conn.execute("DELETE FROM products WHERE id=?", (product_id,))
+        audit(conn, "owner", "product.deleted", {"product_id": product_id, "name": row["name"]})
+        conn.commit()
+    return {"id": product_id, "message": "Product deleted."}
 
 
 @app.patch("/api/products/{product_id}/metrics")
@@ -204,6 +268,52 @@ def request_product_archive(product_id: int, body: ProductLifecycleIn):
         audit(conn, "assistant", "product.archive_requested", {"product_id": product_id, "approval_id": approval_id})
         conn.commit()
     return {"approval_id": approval_id, "status": "PENDING", "message": "Archive request created; product remains unchanged."}
+
+
+@app.get("/api/orders")
+def list_orders():
+    with db() as conn:
+        return [dict(row) for row in conn.execute("SELECT * FROM orders ORDER BY id DESC")]
+
+
+@app.post("/api/orders")
+def create_order(body: OrderIn):
+    stamp = now()
+    with db() as conn:
+        try:
+            cur = conn.execute(
+                "INSERT INTO orders(external_id,product_name,status,revenue,cost,created_at) VALUES(?,?,?,?,?,?) RETURNING id",
+                (body.external_id, body.product_name.strip(), body.status.upper(), body.revenue, body.cost, stamp),
+            )
+            order_id = cur.fetchone()["id"]
+        except Exception as exc:
+            if body.external_id:
+                raise HTTPException(409, "An order with this external ID already exists.") from exc
+            raise
+        audit(conn, "owner", "order.created", {"order_id": order_id, "product_name": body.product_name})
+        conn.commit()
+    return {"id": order_id, "message": "Order recorded."}
+
+
+@app.patch("/api/orders/{order_id}")
+def update_order(order_id: int, body: OrderUpdateIn):
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(400, "Provide at least one order field to update.")
+    if "status" in changes and changes["status"] is not None:
+        changes["status"] = changes["status"].strip().upper()
+        if not changes["status"]:
+            raise HTTPException(400, "Order status cannot be empty.")
+    assignments = [f"{key}=?" for key in changes]
+    values = list(changes.values()) + [order_id]
+    with db() as conn:
+        row = conn.execute("SELECT id FROM orders WHERE id=?", (order_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Order not found")
+        conn.execute(f"UPDATE orders SET {','.join(assignments)} WHERE id=?", values)
+        audit(conn, "owner", "order.updated", {"order_id": order_id, "fields": list(changes)})
+        conn.commit()
+    return {"id": order_id, "message": "Order updated."}
 
 
 @app.get("/api/finance/profit-estimate")
