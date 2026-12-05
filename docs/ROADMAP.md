@@ -5,7 +5,7 @@
 - [x] Light dashboard, product idea entry, business summary
 - [x] Chat endpoint with optional OpenAI-compatible model
 - [x] Audit log and approval queue foundation
-- [ ] Automated tests and validation
+- [x] Initial API tests and GitHub Actions test workflow
 
 ## Milestone 2 — product and finance foundations
 - [x] Product pipeline and controlled lifecycle transitions
@@ -20,9 +20,9 @@
 
 ## Milestone 3 — specialist AI orchestration
 - [x] Initial specialist role registry
-- [ ] Central manager routing and delegation
-- [ ] Research, design brief, SEO, pricing, marketing, finance, support and operations tools
-- [ ] Tool permissions, evidence links, confidence and unknown-data handling
+- [x] Central manager routing and delegation (single shared model endpoint)
+- [x] Initial specialist task endpoint for all registered departments (draft-only; requires configured model for generated content)
+- [ ] Real tool permissions, source citations, confidence scoring and evidence verification
 - [ ] Business-scoped conversation memory
 
 ## Milestone 4 — product lifecycle automation
