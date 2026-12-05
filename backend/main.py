@@ -180,7 +180,7 @@ def startup() -> None:
     if store.mode == "sqlite":
         init_db()
     store.check_connection()
-    if isinstance(store.remote, SupabaseRestStore) and (
+    if (isinstance(store.remote, SupabaseRestStore) or os.getenv("APP_ENV", "development").lower() == "production") and (
         not _auth_configured() or len(os.getenv("OWNER_PASSWORD", "")) < 12 or len(_session_secret()) < 32
     ):
         raise RuntimeError("Hosted Supabase mode requires OWNER_PASSWORD (12+ characters) and SESSION_SECRET (32+ characters).")
