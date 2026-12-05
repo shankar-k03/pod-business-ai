@@ -9,9 +9,13 @@ from fastapi.testclient import TestClient
 
 
 def make_client(monkeypatch, tmp_path):
+    # API tests must always use an isolated SQLite database, never hosted credentials.
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
     import backend.database as database
     importlib.reload(database)
+    # Initialize the isolated schema before importing the app's database functions.
+    database.init_db()
     import backend.main as main
     importlib.reload(main)
     return TestClient(main.app)
