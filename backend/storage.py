@@ -167,7 +167,7 @@ class Repository:
             return "", []
         clauses, values = [], []
         for key, expression in filters.items():
-            if key not in {"status", "external_id", "department"}:
+            if key not in {"status", "external_id", "department", "action"}:
                 raise ValueError(f"Unsupported filter: {key}")
             operator, _, raw = expression.partition(".")
             if operator != "eq":
