@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 from backend.database import init_db
 from backend.model_router import generate as generate_model, model_health
 from backend.storage import Repository
+from backend.supabase_store import SupabaseRestStore
 
 store = Repository.from_environment()
 app = FastAPI(title=os.getenv("APP_NAME", "POD Business AI"), version="0.4.0")
@@ -140,8 +141,6 @@ def owner_login(body: LoginIn, request: Request):
 @app.get("/api/auth/session")
 def owner_session(request: Request):
     if not _auth_configured():
-        if store.mode == "supabase":
-            return JSONResponse(status_code=503, content={"detail": "Owner authentication is not configured."})
         return {"authenticated": True, "role": "local-development"}
     role = _session_role(request)
     return {"authenticated": bool(role), "role": role}
@@ -169,7 +168,7 @@ def startup() -> None:
     if store.mode == "sqlite":
         init_db()
     store.check_connection()
-    if store.mode == "supabase" and (
+    if isinstance(store.remote, SupabaseRestStore) and (
         not _auth_configured() or len(os.getenv("OWNER_PASSWORD", "")) < 12 or len(_session_secret()) < 32
     ):
         raise RuntimeError("Hosted Supabase mode requires OWNER_PASSWORD (12+ characters) and SESSION_SECRET (32+ characters).")
