@@ -81,3 +81,14 @@ def test_manager_rejects_unknown_department(monkeypatch, tmp_path):
         "department": "unknown-team", "task": "Prepare a plan"
     })
     assert result.status_code == 400
+
+
+def test_model_router_uses_three_free_models_and_task_routing(monkeypatch):
+    from backend.model_router import model_order, DEFAULT_PRIMARY, DEFAULT_FAST, DEFAULT_BACKUP
+
+    monkeypatch.delenv("AI_MODEL_PRIMARY", raising=False)
+    monkeypatch.delenv("AI_MODEL_FAST", raising=False)
+    monkeypatch.delenv("AI_MODEL_BACKUP", raising=False)
+    assert model_order("complex") == [DEFAULT_PRIMARY, DEFAULT_FAST, DEFAULT_BACKUP]
+    assert model_order("routine") == [DEFAULT_FAST, DEFAULT_PRIMARY, DEFAULT_BACKUP]
+    assert all(model.endswith(":free") for model in model_order("complex"))
