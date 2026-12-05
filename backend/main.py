@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -13,11 +11,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ConfigDict
+from backend.database import db, init_db, DATABASE_URL
 
 load_dotenv()
-ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = Path(os.getenv("DATABASE_PATH", str(ROOT / "data" / "pod_business_ai.db")))
-DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title=os.getenv("APP_NAME", "POD Business AI"), version="0.2.0")
 # This is a local-development default. Configure an explicit trusted origin before public deployment.
@@ -25,68 +21,13 @@ allowed_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://127.0.0.
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_methods=["GET", "POST", "PATCH"], allow_headers=["Content-Type", "Authorization"])
 
 
-def db() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
-
-
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def audit(conn: sqlite3.Connection, actor: str, action: str, details: dict[str, Any]) -> None:
+def audit(conn: Any, actor: str, action: str, details: dict[str, Any]) -> None:
     conn.execute("INSERT INTO audit_log(actor,action,details,created_at) VALUES(?,?,?,?)",
                  (actor, action, json.dumps(details), now()))
-
-
-def init_db() -> None:
-    with db() as conn:
-        conn.executescript("""
-        CREATE TABLE IF NOT EXISTS products (
-          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, niche TEXT DEFAULT '',
-          status TEXT NOT NULL DEFAULT 'IDEA', selling_price REAL, unit_cost REAL,
-          views INTEGER, clicks INTEGER, sales INTEGER NOT NULL DEFAULT 0,
-          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS orders (
-          id INTEGER PRIMARY KEY AUTOINCREMENT, external_id TEXT UNIQUE, product_name TEXT NOT NULL,
-          status TEXT NOT NULL DEFAULT 'NEW', revenue REAL NOT NULL DEFAULT 0,
-          cost REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS approvals (
-          id INTEGER PRIMARY KEY AUTOINCREMENT, action_type TEXT NOT NULL, payload TEXT NOT NULL,
-          reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING',
-          created_at TEXT NOT NULL, decided_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS audit_log (
-          id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
-          details TEXT NOT NULL, created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS agent_runs (
-          id INTEGER PRIMARY KEY AUTOINCREMENT, department TEXT NOT NULL, task TEXT NOT NULL,
-          output TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'DRAFT',
-          created_at TEXT NOT NULL
-        );
-        """)
-        # Additive migrations keep existing local databases intact.
-        columns = {r["name"] for r in conn.execute("PRAGMA table_info(products)")}
-        additions = {
-            "published_at": "TEXT",
-            "evaluation_started_at": "TEXT",
-            "archived_at": "TEXT",
-            "archive_reason": "TEXT",
-            "views_available": "INTEGER NOT NULL DEFAULT 0",
-            "clicks_available": "INTEGER NOT NULL DEFAULT 0",
-            "sales_available": "INTEGER NOT NULL DEFAULT 0",
-            "metrics_updated_at": "TEXT",
-            "currency": "TEXT NOT NULL DEFAULT 'INR'",
-        }
-        for name, definition in additions.items():
-            if name not in columns:
-                conn.execute(f"ALTER TABLE products ADD COLUMN {name} {definition}")
-        conn.commit()
 
 
 @app.on_event("startup")
@@ -180,11 +121,11 @@ def add_product(item: ProductIn):
     stamp = now()
     with db() as conn:
         cur = conn.execute("""INSERT INTO products(name,niche,status,selling_price,unit_cost,currency,created_at,updated_at)
-          VALUES(?,?,?,?,?,?,?,?)""",
+          VALUES(?,?,?,?,?,?,?,?) RETURNING id""",
           (item.name, item.niche, item.status, item.selling_price, item.unit_cost, item.currency.upper(), stamp, stamp))
-        audit(conn, "owner", "product.created", {"product_id": cur.lastrowid, "name": item.name})
+        audit(conn, "owner", "product.created", {"product_id": conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"], "name": item.name})
         conn.commit()
-        return {"id": cur.lastrowid, "message": "Product idea saved."}
+        return {"id": conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"], "message": "Product idea saved."}
 
 
 @app.patch("/api/products/{product_id}/metrics")
@@ -257,7 +198,7 @@ def request_product_archive(product_id: int, body: ProductLifecycleIn):
             raise HTTPException(409, "Only evaluated products can be considered for archiving.")
         conn.execute("INSERT INTO approvals(action_type,payload,reason,status,created_at) VALUES(?,?,?,?,?)",
                      ("product.archive", json.dumps({"product_id": product_id}), body.reason or "Owner review requested for product archive.", "PENDING", now()))
-        approval_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        approval_id = conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
         audit(conn, "assistant", "product.archive_requested", {"product_id": product_id, "approval_id": approval_id})
         conn.commit()
     return {"approval_id": approval_id, "status": "PENDING", "message": "Archive request created; product remains unchanged."}
@@ -287,11 +228,11 @@ def list_approvals():
 @app.post("/api/approvals")
 def create_approval(body: ApprovalCreateIn):
     with db() as conn:
-        cur = conn.execute("INSERT INTO approvals(action_type,payload,reason,status,created_at) VALUES(?,?,?,?,?)",
+        cur = conn.execute("INSERT INTO approvals(action_type,payload,reason,status,created_at) VALUES(?,?,?,?,?) RETURNING id",
                            (body.action_type, json.dumps(body.payload), body.reason, "PENDING", now()))
         audit(conn, "assistant", "approval.created", {"approval_id": cur.lastrowid, "action_type": body.action_type})
         conn.commit()
-        return {"id": cur.lastrowid, "status": "PENDING"}
+        return {"id": conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"], "status": "PENDING"}
 
 
 @app.post("/api/approvals/{approval_id}/decision")
@@ -427,11 +368,11 @@ async def execute_agent_task(body: AgentTaskIn):
             "No external research or business action was performed."
         )
     with db() as conn:
-        cur = conn.execute("INSERT INTO agent_runs(department,task,output,mode,status,created_at) VALUES(?,?,?,?,?,?)",
+        cur = conn.execute("INSERT INTO agent_runs(department,task,output,mode,status,created_at) VALUES(?,?,?,?,?,?) RETURNING id",
                            (department, body.task, output, mode, "DRAFT", now()))
-        audit(conn, "assistant", "agent.task_created", {"run_id": cur.lastrowid, "department": department, "mode": mode})
+        audit(conn, "assistant", "agent.task_created", {"run_id": conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"], "department": department, "mode": mode})
         conn.commit()
-        return {"id": cur.lastrowid, "department": department, "task": body.task,
+        return {"id": conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"], "department": department, "task": body.task,
                 "output": output, "mode": mode, "status": "DRAFT",
                 "message": "Draft created. Review it before using it in your business."}
 
