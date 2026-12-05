@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 
 def make_client(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
+    import backend.database as database
+    importlib.reload(database)
     import backend.main as main
     importlib.reload(main)
     return TestClient(main.app)
