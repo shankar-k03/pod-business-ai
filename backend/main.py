@@ -123,9 +123,10 @@ def add_product(item: ProductIn):
         cur = conn.execute("""INSERT INTO products(name,niche,status,selling_price,unit_cost,currency,created_at,updated_at)
           VALUES(?,?,?,?,?,?,?,?) RETURNING id""",
           (item.name, item.niche, item.status, item.selling_price, item.unit_cost, item.currency.upper(), stamp, stamp))
-        audit(conn, "owner", "product.created", {"product_id": conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"], "name": item.name})
+        product_id = cur.fetchone()["id"]
+        audit(conn, "owner", "product.created", {"product_id": product_id, "name": item.name})
         conn.commit()
-        return {"id": conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"], "message": "Product idea saved."}
+        return {"id": product_id, "message": "Product idea saved."}
 
 
 @app.patch("/api/products/{product_id}/metrics")
@@ -196,9 +197,9 @@ def request_product_archive(product_id: int, body: ProductLifecycleIn):
             raise HTTPException(404, "Product not found")
         if row["status"] not in {"EVALUATING", "RETEST", "WINNER"}:
             raise HTTPException(409, "Only evaluated products can be considered for archiving.")
-        conn.execute("INSERT INTO approvals(action_type,payload,reason,status,created_at) VALUES(?,?,?,?,?)",
+        inserted = conn.execute("INSERT INTO approvals(action_type,payload,reason,status,created_at) VALUES(?,?,?,?,?) RETURNING id",
                      ("product.archive", json.dumps({"product_id": product_id}), body.reason or "Owner review requested for product archive.", "PENDING", now()))
-        approval_id = conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        approval_id = inserted.fetchone()["id"]
         audit(conn, "assistant", "product.archive_requested", {"product_id": product_id, "approval_id": approval_id})
         conn.commit()
     return {"approval_id": approval_id, "status": "PENDING", "message": "Archive request created; product remains unchanged."}
@@ -230,9 +231,10 @@ def create_approval(body: ApprovalCreateIn):
     with db() as conn:
         cur = conn.execute("INSERT INTO approvals(action_type,payload,reason,status,created_at) VALUES(?,?,?,?,?) RETURNING id",
                            (body.action_type, json.dumps(body.payload), body.reason, "PENDING", now()))
-        audit(conn, "assistant", "approval.created", {"approval_id": cur.lastrowid, "action_type": body.action_type})
+        approval_id = cur.fetchone()["id"]
+        audit(conn, "assistant", "approval.created", {"approval_id": approval_id, "action_type": body.action_type})
         conn.commit()
-        return {"id": conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"], "status": "PENDING"}
+        return {"id": approval_id, "status": "PENDING"}
 
 
 @app.post("/api/approvals/{approval_id}/decision")
@@ -370,9 +372,10 @@ async def execute_agent_task(body: AgentTaskIn):
     with db() as conn:
         cur = conn.execute("INSERT INTO agent_runs(department,task,output,mode,status,created_at) VALUES(?,?,?,?,?,?) RETURNING id",
                            (department, body.task, output, mode, "DRAFT", now()))
-        audit(conn, "assistant", "agent.task_created", {"run_id": conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"], "department": department, "mode": mode})
+        run_id = cur.fetchone()["id"]
+        audit(conn, "assistant", "agent.task_created", {"run_id": run_id, "department": department, "mode": mode})
         conn.commit()
-        return {"id": conn.execute("SELECT lastval() AS id").fetchone()["id"] if DATABASE_URL else conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"], "department": department, "task": body.task,
+        return {"id": run_id, "department": department, "task": body.task,
                 "output": output, "mode": mode, "status": "DRAFT",
                 "message": "Draft created. Review it before using it in your business."}
 
