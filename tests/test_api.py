@@ -145,3 +145,48 @@ def test_published_product_cannot_be_deleted(monkeypatch, tmp_path):
         conn.execute("UPDATE products SET status='PUBLISHED' WHERE id=?", (product_id,))
         conn.commit()
     assert client.delete(f"/api/products/{product_id}").status_code == 409
+
+
+def test_api_routes_use_supabase_repository(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    import backend.main as main
+    from backend.storage import Repository
+
+    class FakeSupabase:
+        def __init__(self):
+            self.rows = {"products": [], "audit_log": []}
+            self.next_id = 1
+        def insert(self, table, values):
+            row = {"id": self.next_id, **values}
+            self.next_id += 1
+            self.rows.setdefault(table, []).append(row)
+            return row
+        def list(self, table, **kwargs):
+            rows = list(self.rows.get(table, []))
+            if kwargs.get("limit") is not None:
+                rows = rows[:kwargs["limit"]]
+            return rows
+        def get(self, table, row_id):
+            return next((row for row in self.rows.get(table, []) if row["id"] == row_id), None)
+        def update(self, table, row_id, values):
+            row = self.get(table, row_id)
+            if row:
+                row.update(values)
+            return row
+        def delete(self, table, row_id):
+            row = self.get(table, row_id)
+            if row:
+                self.rows[table].remove(row)
+            return row
+        def count(self, table, filters=None):
+            return len(self.list(table))
+        def total(self, table, field):
+            return sum(float(row.get(field) or 0) for row in self.list(table))
+
+    main.store = Repository(FakeSupabase())
+    assert client.get("/api/health").json()["mode"] == "supabase"
+    created = client.post("/api/products", json={"name": "Remote Tee", "niche": "Nature"})
+    assert created.status_code == 200
+    products = client.get("/api/products")
+    assert products.status_code == 200
+    assert products.json()[0]["name"] == "Remote Tee"
