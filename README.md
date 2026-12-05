@@ -8,7 +8,7 @@ An owner-controlled AI operating system for a print-on-demand business.
 - Product metrics can be entered individually; unavailable metrics stay unavailable rather than being assumed to be zero.
 - Unit profit and margin estimator with configurable fee assumptions.
 - Owner approval queue and audit log.
-- SQLite persistence for local development.
+- Supabase PostgreSQL persistence when DATABASE_URL is configured; SQLite remains the local fallback.
 - Optional OpenAI-compatible chat endpoint. Without a configured model, safe advisor mode reports only stored business facts.
 
 This is still a development MVP, not a live autonomous store. The central manager now routes tasks to specialist roles, stores generated drafts and supplies recorded business context. A configured model is required for full natural-language specialist outputs. Marketplace, supplier, analytics, payments and scheduled monitoring integrations are not connected.
@@ -41,3 +41,13 @@ The API supports controlled internal transitions through research, design, draft
 - Use official APIs and follow marketplace/supplier terms.
 - The current app has no user authentication. Do not expose it publicly or store sensitive customer data until authentication, authorization, HTTPS, secure database configuration and backups are implemented.
 - SQLite is for local development / a single persistent host. A cloud multi-user deployment needs a managed database adapter and migrations.
+
+
+## Supabase database setup
+1. Create a Supabase project and open Project Settings → Database → Connection string.
+2. Copy the Session pooler URI (or direct URI if your network supports IPv6). Set it as DATABASE_URL; keep the password private.
+3. Add sslmode=require to the URI if it does not already include SSL mode.
+4. Put it in your local .env or deployment platform's secret/environment settings. Never commit .env.
+5. Restart the API. The backend creates the required tables in Supabase Postgres on startup. If DATABASE_URL is empty, it uses local SQLite.
+
+The backend connects directly to Supabase Postgres using psycopg; the browser never receives database credentials. Configure backups and restrict database access before production use.
