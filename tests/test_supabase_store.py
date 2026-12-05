@@ -48,7 +48,7 @@ def test_insert_uses_server_key_and_returns_row():
     assert method == "POST"
     assert url.endswith("/rest/v1/products")
     assert options["headers"]["apikey"] == "sb_secret_test"
-    assert options["headers"]["Authorization"] == "Bearer sb_secret_test"
+    assert "Authorization" not in options["headers"]
     assert options["headers"]["Prefer"] == "return=representation"
     assert "sb_secret_test" not in str(row)
 
