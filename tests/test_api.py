@@ -190,3 +190,51 @@ def test_api_routes_use_supabase_repository(monkeypatch, tmp_path):
     products = client.get("/api/products")
     assert products.status_code == 200
     assert products.json()[0]["name"] == "Remote Tee"
+
+
+def test_chat_history_persists_user_and_assistant_turn(monkeypatch, tmp_path):
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    client = make_client(monkeypatch, tmp_path)
+    response = client.post("/api/chat", json={"message": "Summarize my business"})
+    assert response.status_code == 200
+    history = client.get("/api/chat/history")
+    assert history.status_code == 200
+    rows = history.json()
+    assert rows[-2]["role"] == "user"
+    assert rows[-2]["content"] == "Summarize my business"
+    assert rows[-1]["role"] == "assistant"
+    assert rows[-1]["content"] == response.json()["answer"]
+
+
+def test_business_report_calculates_order_and_product_metrics(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    product = client.post("/api/products", json={"name": "Report Tee", "niche": "Nature"}).json()
+    client.patch(f"/api/products/{product['id']}/metrics", json={"views": 100, "clicks": 12, "sales": 3})
+    client.post("/api/orders", json={
+        "product_name": "Report Tee", "status": "DELIVERED", "revenue": 900, "cost": 400,
+    })
+    report = client.get("/api/reports/overview")
+    assert report.status_code == 200
+    data = report.json()
+    assert data["revenue"] == 900
+    assert data["profit"] == 500
+    assert data["average_order_value"] == 900
+    assert data["profit_margin_percent"] == 500 / 900 * 100
+    assert data["order_statuses"] == {"DELIVERED": 1}
+    assert data["top_products"][0]["product_name"] == "Report Tee"
+    assert data["known_metrics"]["views"] == 100
+
+
+def test_all_ten_specialists_have_distinct_workflows_and_output_contracts():
+    from backend.agents import AGENTS
+    from backend.manager import build_specialist_system_prompt
+
+    assert len(AGENTS) == 10
+    assert len({agent["id"] for agent in AGENTS}) == 10
+    for agent in AGENTS:
+        prompt = build_specialist_system_prompt(agent["id"])
+        assert agent["objective"] in prompt
+        assert "REQUIRED OUTPUT" in prompt
+        assert "Never publish" in prompt
+        assert len(agent["workflow"]) >= 4
+        assert len(agent["deliverables"]) >= 4
