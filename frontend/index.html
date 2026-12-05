@@ -47,6 +47,14 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 <button type="submit">Save product idea</button></form><div class="small" id="productMessage"></div>
 </div>
 </section>
+<section class="panel" id="specialistTasks" style="margin-top:16px"><h2>Assign work to an AI department</h2>
+<div class="small" style="margin-bottom:10px">The central manager routes your task. Outputs are saved as drafts; no publishing, spending or external action occurs.</div>
+<form class="gridform" id="agentForm">
+<select name="department"><option value="">Auto-route to best department</option><option value="ceo">CEO / Manager</option><option value="research">Research</option><option value="design">Design</option><option value="product">Product</option><option value="seo">SEO & Listings</option><option value="finance">Finance</option><option value="marketing">Marketing</option><option value="sales">Sales</option><option value="support">Customer Support</option><option value="operations">Operations</option></select>
+<textarea name="task" rows="3" minlength="3" maxlength="4000" placeholder="Example: Create a launch plan for a Tamil quote T-shirt niche. Clearly mark what needs research." required></textarea>
+<button type="submit">Create specialist task</button></form>
+<div id="agentTaskResult" class="small" style="margin-top:10px"></div><h2 style="margin-top:18px">Recent specialist drafts</h2><div id="agentHistory" class="list">No tasks yet.</div>
+</section>
 <section class="panel" style="margin-top:16px"><h2>Product pipeline</h2><div class="small" style="margin-bottom:10px">Track ideas through research, design, draft and evaluation. Metrics remain unavailable until verified data is entered.</div>
 <div style="overflow:auto"><table><thead><tr><th>Product</th><th>Niche</th><th>Status</th><th>Price</th><th>Views</th><th>Clicks</th><th>Sales</th></tr></thead><tbody id="productRows"><tr><td colspan="7">Loading products…</td></tr></tbody></table></div>
 </section>
@@ -70,13 +78,15 @@ async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Typ
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function refresh(){
  try{
-  const [d,a,h,p,ag]=await Promise.all([api('/api/dashboard'),api('/api/approvals'),api('/api/health'),api('/api/products'),api('/api/agents')]);
+  const [d,a,h,p,ag,history]=await Promise.all([api('/api/dashboard'),api('/api/approvals'),api('/api/health'),api('/api/products'),api('/api/agents'),api('/api/agent/history')]);
   $('health').textContent='● '+h.status.toUpperCase();$('productsCount').textContent=d.products;$('publishedCount').textContent=d.published_products;$('ordersCount').textContent=d.orders;$('approvalsCount').textContent=d.pending_approvals;
   $('productRows').innerHTML=p.length?p.map(x=>'<tr><td><strong>'+esc(x.name)+'</strong></td><td>'+esc(x.niche||'—')+'</td><td><span class="pill">'+esc(x.status)+'</span></td><td>'+(x.selling_price==null?'—':esc(x.currency)+' '+Number(x.selling_price).toFixed(2))+'</td><td>'+(x.views_available?esc(x.views):'Unavailable')+'</td><td>'+(x.clicks_available?esc(x.clicks):'Unavailable')+'</td><td>'+(x.sales_available?esc(x.sales):'Unavailable')+'</td></tr>').join(''):'<tr><td colspan="7">No products yet. Add your first idea above.</td></tr>';
   $('approvalList').innerHTML=a.length?a.map(x=>'<div class="item"><span><strong>'+esc(x.action_type)+'</strong><br>'+esc(x.reason)+'</span><span class="pill">'+esc(x.status)+'</span></div>').join(''):'No approval requests.';
   $('agentGrid').innerHTML=ag.agents.map(x=>'<div class="agent"><strong>'+esc(x.name)+'</strong><p>'+esc(x.responsibilities.join(' · '))+'</p><span class="pill">'+esc(x.status)+'</span></div>').join('');
+  $('agentHistory').innerHTML=history.length?history.map(x=>'<div class="item"><span><strong>'+esc(x.department.toUpperCase())+'</strong><br>'+esc(x.task)+'<br><span class="small">'+esc(x.created_at)+' · '+esc(x.mode)+'</span></span><span class="pill">'+esc(x.status)+'</span></div>').join(''):'No specialist drafts yet.';
  }catch(e){$('health').textContent='● API unavailable';$('productRows').innerHTML='<tr><td colspan="7">Could not load data.</td></tr>'}
 }
+$('agentForm').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.target));if(!values.department)delete values.department;const target=$('agentTaskResult');target.textContent='Creating draft…';try{const r=await api('/api/agent/execute',{method:'POST',body:JSON.stringify(values)});target.textContent=r.department.toUpperCase()+' · '+r.mode+'\\n\\n'+r.output;refresh()}catch(err){target.textContent='Could not create task: '+err.message}};
 $('send').onclick=async()=>{const q=$('question').value.trim();if(!q)return;const log=$('chatlog');log.textContent+='\n\nYou: '+q+'\nAI: Thinking...';$('question').value='';try{const r=await api('/api/chat',{method:'POST',body:JSON.stringify({message:q})});log.textContent=log.textContent.replace('AI: Thinking...','AI ('+r.mode+'): '+r.answer)}catch(e){log.textContent+='\nUnable to reach the backend: '+e.message}log.scrollTop=log.scrollHeight};
 $('question').addEventListener('keydown',e=>{if(e.key==='Enter')$('send').click()});
 $('productForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);const body=Object.fromEntries(f);body.selling_price=body.selling_price?Number(body.selling_price):null;body.unit_cost=body.unit_cost?Number(body.unit_cost):null;try{await api('/api/products',{method:'POST',body:JSON.stringify(body)});$('productMessage').textContent='Product idea saved.';e.target.reset();refresh()}catch(err){$('productMessage').textContent='Could not save: '+err.message}};
