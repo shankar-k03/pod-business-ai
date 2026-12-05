@@ -11,7 +11,7 @@ An owner-controlled AI operating system for a print-on-demand business.
 - SQLite persistence for local development.
 - Optional OpenAI-compatible chat endpoint. Without a configured model, safe advisor mode reports only stored business facts.
 
-This is a development foundation, not yet a live autonomous store. Marketplace, supplier, analytics, payments and scheduled monitoring integrations are not connected.
+This is still a development MVP, not a live autonomous store. The central manager now routes tasks to specialist roles, stores generated drafts and supplies recorded business context. A configured model is required for full natural-language specialist outputs. Marketplace, supplier, analytics, payments and scheduled monitoring integrations are not connected.
 
 ## Run locally (Windows PowerShell)
 ```powershell
