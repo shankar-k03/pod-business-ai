@@ -64,6 +64,7 @@ def test_profit_estimate(monkeypatch, tmp_path):
 def test_manager_routes_and_saves_specialist_draft(monkeypatch, tmp_path):
     monkeypatch.delenv("AI_BASE_URL", raising=False)
     monkeypatch.delenv("AI_MODEL", raising=False)
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
     client = make_client(monkeypatch, tmp_path)
     result = client.post("/api/agent/execute", json={
         "task": "Calculate product profit margin and check marketplace fees"
@@ -85,12 +86,14 @@ def test_manager_rejects_unknown_department(monkeypatch, tmp_path):
     assert result.status_code == 400
 
 
-def test_model_router_uses_three_free_models_and_task_routing(monkeypatch):
+def test_model_router_uses_nvidia_models_and_task_routing(monkeypatch):
     from backend.model_router import model_order, DEFAULT_PRIMARY, DEFAULT_FAST, DEFAULT_BACKUP
 
-    monkeypatch.delenv("AI_MODEL_PRIMARY", raising=False)
-    monkeypatch.delenv("AI_MODEL_FAST", raising=False)
-    monkeypatch.delenv("AI_MODEL_BACKUP", raising=False)
+    for key in ("PRIMARY_MODEL", "FAST_MODEL", "BACKUP_MODEL",
+                "AI_MODEL_PRIMARY", "AI_MODEL_FAST", "AI_MODEL_BACKUP"):
+        monkeypatch.delenv(key, raising=False)
+
     assert model_order("complex") == [DEFAULT_PRIMARY, DEFAULT_FAST, DEFAULT_BACKUP]
     assert model_order("routine") == [DEFAULT_FAST, DEFAULT_PRIMARY, DEFAULT_BACKUP]
-    assert all(model.endswith(":free") for model in model_order("complex"))
+    monkeypatch.setenv("PRIMARY_MODEL", "custom/primary")
+    assert model_order("complex")[0] == "custom/primary"
