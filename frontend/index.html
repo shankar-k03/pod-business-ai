@@ -24,12 +24,19 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 @media(max-width:520px){.agentgrid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}}
 </style>
 </head>
-<body><div class="shell">
+<body>
+<section id="loginGate" style="display:none;min-height:100vh;align-items:center;justify-content:center;padding:24px;background:#f5f7fb">
+ <div class="panel" style="width:min(420px,100%);padding:28px"><div class="brand">POD <span>Business AI</span></div>
+ <h1 style="font-size:22px;margin-bottom:8px">Owner sign in</h1><p class="muted">Sign in to access your private business workspace.</p>
+ <form id="loginForm" class="gridform"><label for="ownerPassword" class="small">Owner password</label><input id="ownerPassword" type="password" autocomplete="current-password" required maxlength="512" placeholder="Enter owner password"><button type="submit" id="loginButton">Sign in</button></form>
+ <p id="loginError" class="small" role="alert"></p></div>
+</section>
+<div class="shell" id="appShell" style="display:none">
 <aside><div class="brand">POD <span>Business AI</span></div><nav>
 <a class="active" href="#overview">Overview</a><a href="#assistant">AI Command Center</a><a href="#products">Products</a><a href="#finance">Finance</a><a href="#approvals">Approvals</a><a href="#departments">Departments</a>
 </nav><p class="small">Owner-controlled workspace · v0.2</p></aside>
 <main>
-<div class="top"><div><h1>Business command center</h1><div class="muted">Plan, track and improve your print-on-demand business.</div></div><div class="status" id="health">● Connecting</div></div>
+<div class="top"><div><h1>Business command center</h1><div class="muted">Plan, track and improve your print-on-demand business.</div></div><div style="display:flex;align-items:center;gap:10px"><div class="status" id="health">● Connecting</div><button type="button" id="logoutBtn" style="background:#eef0fb;color:#5146b5">Sign out</button></div></div>
 <section class="cards" id="overview">
 <div class="card"><div class="klabel">Products</div><div class="value" id="productsCount">—</div></div>
 <div class="card"><div class="klabel">Published products</div><div class="value" id="publishedCount">—</div></div>
@@ -89,7 +96,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 </main></div>
 <script>
 const $=id=>document.getElementById(id);
-async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opts});if(!r.ok){let message=await r.text();try{message=JSON.parse(message).detail||message}catch{}throw new Error(message)}return r.json()}
+function showLogin(message=''){ $('appShell').style.display='none';$('loginGate').style.display='flex';$('loginError').textContent=message; }
+function showApp(){ $('loginGate').style.display='none';$('appShell').style.display='grid'; }
+async function api(path,opts={}){const r=await fetch(path,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});if(r.status===401){showLogin('Your session expired. Please sign in again.');throw new Error('Sign-in required.')}if(!r.ok){let message=await r.text();try{message=JSON.parse(message).detail||message}catch{}throw new Error(message)}return r.json()}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function refresh(){
  try{
@@ -116,5 +125,8 @@ $('send').onclick=async()=>{const q=$('question').value.trim();if(!q)return;cons
 $('question').addEventListener('keydown',e=>{if(e.key==='Enter')$('send').click()});
 $('productForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);const body=Object.fromEntries(f);body.selling_price=body.selling_price?Number(body.selling_price):null;body.unit_cost=body.unit_cost?Number(body.unit_cost):null;try{await api('/api/products',{method:'POST',body:JSON.stringify(body)});$('productMessage').textContent='Product idea saved.';e.target.reset();refresh()}catch(err){$('productMessage').textContent='Could not save: '+err.message}};
 $('profitForm').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.target));const params=new URLSearchParams(values);try{const r=await api('/api/finance/profit-estimate?'+params);$('profitResult').textContent='Estimated profit: ₹'+r.estimated_profit.toFixed(2)+' · Margin: '+(r.profit_margin_percent==null?'N/A':r.profit_margin_percent.toFixed(2)+'%')+' · Estimated fees: ₹'+r.estimated_fees.toFixed(2)}catch(err){$('profitResult').textContent='Could not calculate: '+err.message}};
-refresh();loadChatHistory();
+async function boot(){try{const session=await api('/api/auth/session');if(session.authenticated){showApp();refresh();loadChatHistory()}else showLogin()}catch(e){showLogin(e.message)}}
+$('loginForm').onsubmit=async e=>{e.preventDefault();$('loginButton').disabled=true;$('loginError').textContent='Signing in…';try{await api('/api/auth/login',{method:'POST',body:JSON.stringify({password:$('ownerPassword').value})});$('ownerPassword').value='';showApp();refresh();loadChatHistory()}catch(err){$('loginError').textContent=err.message}finally{$('loginButton').disabled=false}};
+$('logoutBtn').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'})}finally{showLogin('You have signed out.')}};
+boot();
 </script></body></html>

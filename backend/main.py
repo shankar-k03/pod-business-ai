@@ -21,15 +21,140 @@ from backend.model_router import generate as generate_model, model_health
 from backend.storage import Repository
 
 store = Repository.from_environment()
-app = FastAPI(title=os.getenv("APP_NAME", "POD Business AI"), version="0.3.0")
+app = FastAPI(title=os.getenv("APP_NAME", "POD Business AI"), version="0.4.0")
 allowed_origins = [x.strip() for x in os.getenv(
     "CORS_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000"
 ).split(",") if x.strip()]
 app.add_middleware(
     CORSMiddleware, allow_origins=allowed_origins,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization"], allow_credentials=True,
 )
+
+import hashlib
+import hmac
+import secrets
+import time
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+SESSION_COOKIE = "pod_owner_session"
+SESSION_TTL_SECONDS = int(os.getenv("SESSION_TTL_SECONDS", "43200"))
+ROLE_PERMISSIONS = {
+    "owner": {"read", "operate", "admin"},
+    "operator": {"read", "operate"},
+    "viewer": {"read"},
+}
+OWNER_ROLE = os.getenv("OWNER_ROLE", "owner").strip().lower()
+
+
+def _auth_configured() -> bool:
+    return bool(os.getenv("OWNER_PASSWORD", "").strip())
+
+
+def _session_secret() -> str:
+    return os.getenv("SESSION_SECRET", "").strip()
+
+
+def _session_signature(payload: str) -> str:
+    return hmac.new(_session_secret().encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def _session_role(request: Request) -> str | None:
+    token = request.cookies.get(SESSION_COOKIE, "")
+    if not token or not _session_secret():
+        return None
+    try:
+        payload, signature = token.rsplit(".", 1)
+        if not secrets.compare_digest(_session_signature(payload), signature):
+            return None
+        expires, role = payload.split(":", 1)
+        if int(expires) < int(time.time()) or role not in ROLE_PERMISSIONS:
+            return None
+        return role
+    except (ValueError, TypeError):
+        return None
+
+
+def _required_scope(method: str, path: str) -> str:
+    if method in {"GET", "HEAD", "OPTIONS"}:
+        return "read"
+    if path.endswith("/decision") or method == "DELETE":
+        return "admin"
+    return "operate"
+
+
+@app.middleware("http")
+async def owner_security_middleware(request: Request, call_next):
+    path = request.url.path
+    if not path.startswith("/api/") or path in {
+        "/api/health", "/api/auth/login", "/api/auth/session"
+    }:
+        return await call_next(request)
+    # Local development remains convenient. Hosted Supabase mode is blocked at startup
+    # unless owner authentication is configured.
+    if not _auth_configured():
+        if store.mode == "supabase":
+            return JSONResponse(status_code=503, content={"detail": "Owner authentication is not configured."})
+        return await call_next(request)
+    role = _session_role(request)
+    if not role:
+        return JSONResponse(status_code=401, content={"detail": "Please sign in to continue."})
+    origin = request.headers.get("origin")
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and origin:
+        if origin.rstrip("/") != str(request.base_url).rstrip("/"):
+            return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked."})
+    scope = _required_scope(request.method, path)
+    if scope not in ROLE_PERMISSIONS[role]:
+        return JSONResponse(status_code=403, content={"detail": "Your account role cannot perform this action."})
+    request.state.owner_role = role
+    return await call_next(request)
+
+
+class LoginIn(BaseModel):
+    password: str = Field(min_length=1, max_length=512)
+
+
+@app.post("/api/auth/login")
+def owner_login(body: LoginIn, request: Request):
+    configured_password = os.getenv("OWNER_PASSWORD", "")
+    secret = _session_secret()
+    if not configured_password or not secret:
+        raise HTTPException(503, "Owner login is not configured. Set OWNER_PASSWORD and SESSION_SECRET.")
+    if not secrets.compare_digest(body.password.encode(), configured_password.encode()):
+        audit("security", "auth.login_failed", {"ip": request.client.host if request.client else "unknown"})
+        raise HTTPException(401, "Incorrect password.")
+    role = OWNER_ROLE if OWNER_ROLE in ROLE_PERMISSIONS else "owner"
+    expires = int(time.time()) + max(300, min(SESSION_TTL_SECONDS, 604800))
+    payload = f"{expires}:{role}"
+    response = JSONResponse({"authenticated": True, "role": role, "expires_in": expires - int(time.time())})
+    secure_cookie = os.getenv("COOKIE_SECURE", "").lower() in {"1", "true", "yes"} or os.getenv("APP_ENV", "").lower() == "production"
+    response.set_cookie(
+        SESSION_COOKIE, payload + "." + _session_signature(payload),
+        max_age=expires - int(time.time()), httponly=True, secure=secure_cookie,
+        samesite="strict", path="/",
+    )
+    audit("owner", "auth.login", {"role": role})
+    return response
+
+
+@app.get("/api/auth/session")
+def owner_session(request: Request):
+    if not _auth_configured():
+        if store.mode == "supabase":
+            return JSONResponse(status_code=503, content={"detail": "Owner authentication is not configured."})
+        return {"authenticated": True, "role": "local-development"}
+    role = _session_role(request)
+    return {"authenticated": bool(role), "role": role}
+
+
+@app.post("/api/auth/logout")
+def owner_logout():
+    response = JSONResponse({"authenticated": False})
+    response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="strict")
+    audit("owner", "auth.logout", {})
+    return response
+
 
 
 def now() -> str:
@@ -45,6 +170,10 @@ def startup() -> None:
     if store.mode == "sqlite":
         init_db()
     store.check_connection()
+    if store.mode == "supabase" and (not _auth_configured() or not _session_secret()):
+        raise RuntimeError("Hosted Supabase mode requires OWNER_PASSWORD and SESSION_SECRET before serving API requests.")
+    if _auth_configured() and (not _session_secret() or OWNER_ROLE not in ROLE_PERMISSIONS):
+        raise RuntimeError("Set SESSION_SECRET and OWNER_ROLE to owner, operator or viewer when owner authentication is enabled.")
 
 
 class ProductIn(BaseModel):

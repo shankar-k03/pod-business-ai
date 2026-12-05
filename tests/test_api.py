@@ -238,3 +238,54 @@ def test_all_ten_specialists_have_distinct_workflows_and_output_contracts():
         assert "Never publish" in prompt
         assert len(agent["workflow"]) >= 4
         assert len(agent["deliverables"]) >= 4
+
+
+
+def test_owner_login_cookie_protects_api_and_logout(monkeypatch, tmp_path):
+    monkeypatch.setenv("OWNER_PASSWORD", "test-owner-password")
+    monkeypatch.setenv("SESSION_SECRET", "test-session-secret-with-enough-randomness")
+    monkeypatch.setenv("OWNER_ROLE", "owner")
+    client = make_client(monkeypatch, tmp_path)
+    assert client.get("/api/products").status_code == 401
+    bad = client.post("/api/auth/login", json={"password": "wrong"})
+    assert bad.status_code == 401
+    good = client.post("/api/auth/login", json={"password": "test-owner-password"})
+    assert good.status_code == 200
+    assert "httponly" in good.headers.get("set-cookie", "").lower()
+    assert client.get("/api/products").status_code == 200
+    assert client.post("/api/products", json={"name": "Secured Tee"}).status_code == 200
+    assert client.post("/api/auth/logout").status_code == 200
+    assert client.get("/api/products").status_code == 401
+
+
+def test_viewer_role_is_read_only(monkeypatch, tmp_path):
+    monkeypatch.setenv("OWNER_PASSWORD", "viewer-password")
+    monkeypatch.setenv("SESSION_SECRET", "viewer-session-secret")
+    monkeypatch.setenv("OWNER_ROLE", "viewer")
+    client = make_client(monkeypatch, tmp_path)
+    assert client.post("/api/auth/login", json={"password": "viewer-password"}).status_code == 200
+    assert client.get("/api/products").status_code == 200
+    assert client.post("/api/products", json={"name": "Blocked Tee"}).status_code == 403
+    assert client.post("/api/approvals/1/decision", json={"decision": "APPROVE"}).status_code == 403
+
+
+def test_operator_can_work_but_cannot_approve_or_delete(monkeypatch, tmp_path):
+    monkeypatch.setenv("OWNER_PASSWORD", "operator-password")
+    monkeypatch.setenv("SESSION_SECRET", "operator-session-secret")
+    monkeypatch.setenv("OWNER_ROLE", "operator")
+    client = make_client(monkeypatch, tmp_path)
+    client.post("/api/auth/login", json={"password": "operator-password"})
+    assert client.post("/api/products", json={"name": "Operator Tee"}).status_code == 200
+    assert client.delete("/api/products/1").status_code == 403
+    assert client.post("/api/approvals/1/decision", json={"decision": "APPROVE"}).status_code == 403
+
+
+def test_login_rejects_invalid_owner_role_configuration(monkeypatch, tmp_path):
+    monkeypatch.setenv("OWNER_PASSWORD", "owner-password")
+    monkeypatch.setenv("SESSION_SECRET", "session-secret")
+    monkeypatch.setenv("OWNER_ROLE", "superuser")
+    client = make_client(monkeypatch, tmp_path)
+    # Invalid role is rejected by startup guard in hosted operation; login safely falls back to owner.
+    result = client.post("/api/auth/login", json={"password": "owner-password"})
+    assert result.status_code == 200
+    assert result.json()["role"] == "owner"

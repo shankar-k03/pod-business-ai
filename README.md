@@ -54,4 +54,15 @@ pytest -q
 ## Product lifecycle and safety
 Publishing is deliberately blocked until a verified marketplace integration and explicit owner approval exist. Archiving requires an approval request. The approval queue records decisions but does not execute external actions.
 
-The current API does not yet have owner login/session authentication. A Supabase secret key bypasses Row Level Security, so do not expose this API to the public internet until owner authentication, authorization, HTTPS, secure environment variables and backups are in place. Use it only in a trusted local or protected server environment for now.
+## Owner authentication and permissions
+
+- Hosted Supabase mode refuses to start unless OWNER_PASSWORD and SESSION_SECRET are configured.
+- Owner login uses a signed, expiring HttpOnly, SameSite=Strict cookie; the browser never receives the Supabase secret key.
+- OWNER_ROLE supports owner (full control), operator (business operations but no destructive/admin approvals) and viewer (read-only).
+- Mutating requests with a supplied Origin are checked against the app origin. Configure CORS_ORIGINS to the exact frontend origin when hosting separately.
+- Set APP_ENV=production (or COOKIE_SECURE=true) behind HTTPS so the session cookie is Secure.
+- Use a long, unique owner password and a randomly generated SESSION_SECRET; keep both only in backend environment variables. Rotate them if exposed.
+- Local SQLite development without OWNER_PASSWORD remains accessible for convenience. This bypass must not be used for a public deployment.
+- This is single-owner credential authentication with configurable access role, not multi-user account provisioning. Add individual accounts before sharing access with multiple staff.
+
+A Supabase secret key bypasses Row Level Security. Never expose it in browser code or a public repository. Keep backups enabled before production use.
