@@ -8,7 +8,9 @@ An owner-controlled AI workspace for planning and operating a print-on-demand bu
 - Order creation, updates and duplicate external-ID protection.
 - Profit and fee estimator.
 - Approval queue and audit history. Decisions are recorded; external actions are not silently executed.
-- Central manager routes tasks to ten specialist roles and stores generated drafts.
+- Central manager routes tasks to ten specialist roles with role-specific objectives, workflows, deliverables and safety boundaries; drafts are generated through the configured shared model router.
+- Persistent AI chat history stored in the existing audit log and restored in the dashboard.
+- Business performance reports: recorded revenue, estimated profit, average order value, margin, order statuses, top products and verified metric coverage.
 - NVIDIA hosted model routing with primary, fast and backup model selection.
 - Supabase REST persistence for hosted data, with SQLite for local development and automated tests.
 
