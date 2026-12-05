@@ -1,0 +1,54 @@
+import importlib
+
+from fastapi.testclient import TestClient
+
+
+def make_client(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
+    import backend.main as main
+    importlib.reload(main)
+    return TestClient(main.app)
+
+
+def test_health_and_department_registry(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    assert client.get("/api/health").status_code == 200
+    agents = client.get("/api/agents").json()["agents"]
+    assert any(agent["id"] == "finance" for agent in agents)
+
+
+def test_product_creation_and_unavailable_metrics(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    created = client.post("/api/products", json={"name": "Sample Tee", "niche": "Nature"})
+    assert created.status_code == 200
+    product = client.get("/api/products").json()[0]
+    assert product["views_available"] == 0
+    assert product["clicks_available"] == 0
+    assert product["sales_available"] == 0
+
+    metrics = client.patch(f"/api/products/{product['id']}/metrics", json={"views": 25})
+    assert metrics.status_code == 200
+    updated = client.get("/api/products").json()[0]
+    assert updated["views"] == 25
+    assert updated["views_available"] == 1
+    assert updated["clicks_available"] == 0
+
+
+def test_lifecycle_blocks_unapproved_publish(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    created = client.post("/api/products", json={"name": "Sample Mug"})
+    product_id = created.json()["id"]
+    assert client.post(f"/api/products/{product_id}/lifecycle",
+                       json={"status": "PUBLISHED"}).status_code == 409
+    assert client.post(f"/api/products/{product_id}/lifecycle",
+                       json={"status": "RESEARCHED"}).status_code == 200
+
+
+def test_profit_estimate(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    result = client.get("/api/finance/profit-estimate", params={
+        "selling_price": 1000, "product_cost": 400, "shipping_cost": 100,
+        "marketplace_fee_percent": 10, "payment_fee_percent": 2, "other_costs": 20,
+    })
+    assert result.status_code == 200
+    assert result.json()["estimated_profit"] == 360
