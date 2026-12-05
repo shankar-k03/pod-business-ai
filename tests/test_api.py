@@ -101,3 +101,47 @@ def test_model_router_uses_nvidia_models_and_task_routing(monkeypatch):
     assert model_order("routine") == [DEFAULT_FAST, DEFAULT_PRIMARY, DEFAULT_BACKUP]
     monkeypatch.setenv("PRIMARY_MODEL", "custom/primary")
     assert model_order("complex")[0] == "custom/primary"
+
+
+
+def test_product_edit_and_safe_delete(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    created = client.post("/api/products", json={"name": "First Tee", "niche": "Nature"})
+    product_id = created.json()["id"]
+    edited = client.patch(f"/api/products/{product_id}", json={"name": "Updated Tee", "selling_price": 499})
+    assert edited.status_code == 200
+    product = client.get("/api/products").json()[0]
+    assert product["name"] == "Updated Tee"
+    assert product["selling_price"] == 499
+    assert client.delete(f"/api/products/{product_id}").status_code == 200
+    assert client.get("/api/products").json() == []
+
+
+def test_order_create_update_and_duplicate_external_id(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    created = client.post("/api/orders", json={
+        "external_id": "ORDER-001", "product_name": "Sample Tee",
+        "revenue": 799, "cost": 350,
+    })
+    assert created.status_code == 200
+    order_id = created.json()["id"]
+    assert client.post("/api/orders", json={
+        "external_id": "ORDER-001", "product_name": "Duplicate",
+    }).status_code == 409
+    updated = client.patch(f"/api/orders/{order_id}", json={"status": "SHIPPED"})
+    assert updated.status_code == 200
+    order = client.get("/api/orders").json()[0]
+    assert order["status"] == "SHIPPED"
+    assert order["revenue"] == 799
+
+
+def test_published_product_cannot_be_deleted(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    created = client.post("/api/products", json={"name": "Live Tee"})
+    product_id = created.json()["id"]
+    # Directly seed a published state to verify destructive-action protection.
+    import backend.database as database
+    with database.db() as conn:
+        conn.execute("UPDATE products SET status='PUBLISHED' WHERE id=?", (product_id,))
+        conn.commit()
+    assert client.delete(f"/api/products/{product_id}").status_code == 409
