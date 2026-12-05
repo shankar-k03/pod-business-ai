@@ -52,3 +52,27 @@ def test_profit_estimate(monkeypatch, tmp_path):
     })
     assert result.status_code == 200
     assert result.json()["estimated_profit"] == 360
+
+
+def test_manager_routes_and_saves_specialist_draft(monkeypatch, tmp_path):
+    monkeypatch.delenv("AI_BASE_URL", raising=False)
+    monkeypatch.delenv("AI_MODEL", raising=False)
+    client = make_client(monkeypatch, tmp_path)
+    result = client.post("/api/agent/execute", json={
+        "task": "Calculate product profit margin and check marketplace fees"
+    })
+    assert result.status_code == 200
+    payload = result.json()
+    assert payload["department"] == "finance"
+    assert payload["status"] == "DRAFT"
+    history = client.get("/api/agent/history")
+    assert history.status_code == 200
+    assert history.json()[0]["department"] == "finance"
+
+
+def test_manager_rejects_unknown_department(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    result = client.post("/api/agent/execute", json={
+        "department": "unknown-team", "task": "Prepare a plan"
+    })
+    assert result.status_code == 400
