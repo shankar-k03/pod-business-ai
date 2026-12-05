@@ -88,21 +88,20 @@ def _required_scope(method: str, path: str) -> str:
 async def owner_security_middleware(request: Request, call_next):
     path = request.url.path
     if not path.startswith("/api/") or path in {
-        "/api/health", "/api/auth/login", "/api/auth/session"
+        "/api/health", "/api/auth/login", "/api/auth/session", "/api/auth/logout"
     }:
         return await call_next(request)
     # Local development remains convenient. Hosted Supabase mode is blocked at startup
     # unless owner authentication is configured.
     if not _auth_configured():
-        if store.mode == "supabase":
-            return JSONResponse(status_code=503, content={"detail": "Owner authentication is not configured."})
+        # Hosted Supabase deployments are stopped by the startup guard below.
         return await call_next(request)
     role = _session_role(request)
     if not role:
         return JSONResponse(status_code=401, content={"detail": "Please sign in to continue."})
     origin = request.headers.get("origin")
     if request.method not in {"GET", "HEAD", "OPTIONS"} and origin:
-        if origin.rstrip("/") != str(request.base_url).rstrip("/"):
+        if origin.rstrip("/") not in {item.rstrip("/") for item in allowed_origins}:
             return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked."})
     scope = _required_scope(request.method, path)
     if scope not in ROLE_PERMISSIONS[role]:
@@ -170,8 +169,10 @@ def startup() -> None:
     if store.mode == "sqlite":
         init_db()
     store.check_connection()
-    if store.mode == "supabase" and (not _auth_configured() or not _session_secret()):
-        raise RuntimeError("Hosted Supabase mode requires OWNER_PASSWORD and SESSION_SECRET before serving API requests.")
+    if store.mode == "supabase" and (
+        not _auth_configured() or len(os.getenv("OWNER_PASSWORD", "")) < 12 or len(_session_secret()) < 32
+    ):
+        raise RuntimeError("Hosted Supabase mode requires OWNER_PASSWORD (12+ characters) and SESSION_SECRET (32+ characters).")
     if _auth_configured() and (not _session_secret() or OWNER_ROLE not in ROLE_PERMISSIONS):
         raise RuntimeError("Set SESSION_SECRET and OWNER_ROLE to owner, operator or viewer when owner authentication is enabled.")
 

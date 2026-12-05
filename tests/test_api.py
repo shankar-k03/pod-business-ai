@@ -289,3 +289,24 @@ def test_login_rejects_invalid_owner_role_configuration(monkeypatch, tmp_path):
     result = client.post("/api/auth/login", json={"password": "owner-password"})
     assert result.status_code == 200
     assert result.json()["role"] == "owner"
+
+
+def test_authenticated_mutation_rejects_untrusted_origin(monkeypatch, tmp_path):
+    monkeypatch.setenv("OWNER_PASSWORD", "origin-test-password")
+    monkeypatch.setenv("SESSION_SECRET", "origin-test-session-secret-which-is-long-enough")
+    monkeypatch.setenv("OWNER_ROLE", "owner")
+    client = make_client(monkeypatch, tmp_path)
+    client.post("/api/auth/login", json={"password": "origin-test-password"})
+    response = client.post("/api/products", headers={"Origin": "https://attacker.example"},
+                            json={"name": "Cross Site Tee"})
+    assert response.status_code == 403
+
+
+def test_viewer_can_log_out(monkeypatch, tmp_path):
+    monkeypatch.setenv("OWNER_PASSWORD", "viewer-logout-password")
+    monkeypatch.setenv("SESSION_SECRET", "viewer-logout-session-secret")
+    monkeypatch.setenv("OWNER_ROLE", "viewer")
+    client = make_client(monkeypatch, tmp_path)
+    client.post("/api/auth/login", json={"password": "viewer-logout-password"})
+    assert client.post("/api/auth/logout").status_code == 200
+    assert client.get("/api/products").status_code == 401
