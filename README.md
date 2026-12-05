@@ -1,17 +1,18 @@
 # POD Business AI
 
-An owner-controlled AI operating system for a print-on-demand business.
+An owner-controlled AI workspace for planning and operating a print-on-demand business.
 
-## Current build — milestone 2 foundation
-- Light dashboard with business overview and specialist department registry.
-- Product idea capture and product pipeline status tracking.
-- Product metrics can be entered individually; unavailable metrics stay unavailable rather than being assumed to be zero.
-- Unit profit and margin estimator with configurable fee assumptions.
-- Owner approval queue and audit log.
-- Supabase PostgreSQL persistence when DATABASE_URL is configured; SQLite remains the local fallback.
-- Optional OpenAI-compatible chat endpoint. Without a configured model, safe advisor mode reports only stored business facts.
+## Current capabilities
+- Light dashboard with product pipeline, order totals, revenue and estimated profit.
+- Product creation, editing, metrics, lifecycle controls and safe deletion rules.
+- Order creation, updates and duplicate external-ID protection.
+- Profit and fee estimator.
+- Approval queue and audit history. Decisions are recorded; external actions are not silently executed.
+- Central manager routes tasks to ten specialist roles and stores generated drafts.
+- NVIDIA hosted model routing with primary, fast and backup model selection.
+- Supabase REST persistence for hosted data, with SQLite for local development and automated tests.
 
-This is still a development MVP, not a live autonomous store. The central manager now routes tasks to specialist roles, stores generated drafts and supplies recorded business context. A configured model is required for full natural-language specialist outputs. Marketplace, supplier, analytics, payments and scheduled monitoring integrations are not connected.
+This is a development MVP, not a live autonomous store. Marketplace publishing, supplier ordering, payments, refunds, customer messaging and scheduled monitoring are not connected.
 
 ## Run locally (Windows PowerShell)
 ```powershell
@@ -21,33 +22,34 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 uvicorn backend.main:app --reload
 ```
+
 Open http://127.0.0.1:8000. API documentation: http://127.0.0.1:8000/docs
 
-## Run tests
+## Supabase setup
+
+The backend uses the Supabase Data API (PostgREST); it does not need a database connection string or DATABASE_URL.
+
+1. In Supabase, open Project Settings → API Keys.
+2. Copy the Project URL into SUPABASE_URL.
+3. Copy a server-side Secret key (sb_secret_...) into SUPABASE_SECRET_KEY.
+4. Put both values in the backend environment or local .env file. Never put the secret key in frontend code, Git, chat, or a public document.
+5. Ensure the Data API is enabled and the tables below are available to the Data API schema.
+6. Restart the backend. The startup check verifies access to all five tables.
+
+Required tables: products, orders, approvals, audit_log and agent_runs. The SQL schema for these tables is managed in the Supabase SQL Editor; the application does not attempt to run DDL through the REST API.
+
+When both Supabase variables are present, the API uses Supabase. If they are absent, it uses local SQLite at DATABASE_PATH. No DATABASE_URL is used.
+
+## Optional AI model
+
+Set NVIDIA_API_KEY in the backend environment. The model router uses NVIDIA's OpenAI-compatible endpoint and configured primary, fast and backup model names. Never commit API keys.
+
+## Tests
 ```powershell
 pytest -q
 ```
 
-## Optional AI model
-Set `AI_BASE_URL`, `AI_MODEL`, and optionally `AI_API_KEY` in `.env` for an OpenAI-compatible chat-completions endpoint. No provider is enabled by default. Do not commit API keys.
+## Product lifecycle and safety
+Publishing is deliberately blocked until a verified marketplace integration and explicit owner approval exist. Archiving requires an approval request. The approval queue records decisions but does not execute external actions.
 
-## Product lifecycle
-The API supports controlled internal transitions through research, design, draft, approval and evaluation states. Publishing is deliberately blocked until a verified marketplace integration and owner approval exist. Archiving is not automatic; an archive request enters the approval queue.
-
-## Safety and deployment
-- Never put secrets in Git.
-- Live publishing, price changes, discounts, refunds, ad spend, payments and destructive actions require owner approval and verified integrations.
-- Approval decisions are recorded; the current demo does not execute external actions.
-- Use official APIs and follow marketplace/supplier terms.
-- The current app has no user authentication. Do not expose it publicly or store sensitive customer data until authentication, authorization, HTTPS, secure database configuration and backups are implemented.
-- SQLite is for local development / a single persistent host. A cloud multi-user deployment needs a managed database adapter and migrations.
-
-
-## Supabase database setup
-1. Create a Supabase project and open Project Settings → Database → Connection string.
-2. Copy the Session pooler URI (or direct URI if your network supports IPv6). Set it as DATABASE_URL; keep the password private.
-3. Add sslmode=require to the URI if it does not already include SSL mode.
-4. Put it in your local .env or deployment platform's secret/environment settings. Never commit .env.
-5. Restart the API. The backend creates the required tables in Supabase Postgres on startup. If DATABASE_URL is empty, it uses local SQLite.
-
-The backend connects directly to Supabase Postgres using psycopg; the browser never receives database credentials. Configure backups and restrict database access before production use.
+The current API does not yet have owner login/session authentication. A Supabase secret key bypasses Row Level Security, so do not expose this API to the public internet until owner authentication, authorization, HTTPS, secure environment variables and backups are in place. Use it only in a trusted local or protected server environment for now.
