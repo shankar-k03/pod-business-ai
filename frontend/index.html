@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>POD Business AI</title>
+<style>
+:root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#172033;background:#f5f7fb}
+*{box-sizing:border-box}body{margin:0}.shell{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
+aside{background:#fff;border-right:1px solid #e7eaf1;padding:26px 18px}.brand{font-size:20px;font-weight:800;margin:0 0 28px}.brand span{color:#6758dc}
+nav a{display:block;padding:11px 13px;margin:5px 0;border-radius:10px;color:#586174;text-decoration:none;font-size:14px}
+nav a.active,nav a:hover{background:#efedff;color:#5545c9}
+main{padding:30px;max-width:1400px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:26px}
+h1{font-size:27px;margin:0 0 6px}.muted{color:#7c8495;font-size:13px}.status{background:#e9f8ef;color:#16834a;padding:8px 12px;border-radius:30px;font-size:12px}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin-bottom:20px}.card,.panel{background:#fff;border:1px solid #e9ecf3;border-radius:15px;padding:19px;box-shadow:0 3px 12px #18294a08}
+.klabel{font-size:12px;color:#7d8596}.value{font-size:27px;font-weight:750;margin-top:9px}.layout{display:grid;grid-template-columns:1.3fr 1fr;gap:16px}
+.panel h2{font-size:16px;margin:0 0 15px}.chatlog{height:270px;overflow:auto;background:#fafbfe;border:1px solid #edf0f6;border-radius:10px;padding:12px;font-size:13px;white-space:pre-wrap}
+.chatrow{display:flex;gap:8px;margin-top:10px}input,textarea{font:inherit;border:1px solid #dfe3ec;border-radius:9px;padding:11px;width:100%;outline-color:#8175e8}
+button{border:0;background:#6558d8;color:#fff;padding:11px 16px;border-radius:9px;font-weight:650;cursor:pointer}button:disabled{opacity:.5}
+form.gridform{display:grid;gap:9px}.small{font-size:12px;color:#82899a}.list{font-size:13px}.item{padding:11px 0;border-bottom:1px solid #eef0f5;display:flex;justify-content:space-between;gap:8px}
+.pill{font-size:11px;background:#f0efff;color:#5d50c6;padding:4px 8px;border-radius:20px}
+@media(max-width:850px){.shell{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid #e7eaf1;padding:14px}nav{display:flex;overflow:auto}.brand{margin-bottom:10px}.cards{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}main{padding:18px}}
+</style>
+</head>
+<body><div class="shell">
+<aside><div class="brand">POD <span>Business AI</span></div><nav>
+<a class="active" href="#overview">Overview</a><a href="#assistant">AI Command Center</a><a href="#products">Products</a><a href="#approvals">Approvals</a><a href="#roadmap">Departments</a>
+</nav><p class="small">Owner-controlled workspace</p></aside>
+<main>
+<div class="top"><div><h1>Business command center</h1><div class="muted">Your POD business, organised in one place.</div></div><div class="status" id="health">● Connecting</div></div>
+<section class="cards" id="overview">
+<div class="card"><div class="klabel">Products</div><div class="value" id="productsCount">—</div></div>
+<div class="card"><div class="klabel">Published products</div><div class="value" id="publishedCount">—</div></div>
+<div class="card"><div class="klabel">Orders recorded</div><div class="value" id="ordersCount">—</div></div>
+<div class="card"><div class="klabel">Pending approvals</div><div class="value" id="approvalsCount">—</div></div>
+</section>
+<section class="layout">
+<div class="panel" id="assistant"><h2>AI Command Center</h2><div class="small">Ask about your business. Answers use connected records only; unknown facts are labelled.</div>
+<div class="chatlog" id="chatlog">POD Business AI is ready. Ask: “Give me a business status report.”</div>
+<div class="chatrow"><input id="question" placeholder="Ask your business AI..." maxlength="4000"><button id="send">Send</button></div>
+</div>
+<div class="panel" id="products"><h2>Add a product idea</h2><form class="gridform" id="productForm">
+<input name="name" placeholder="Product name" required maxlength="160"><input name="niche" placeholder="Niche / audience">
+<div class="chatrow"><input name="selling_price" type="number" step=".01" min="0" placeholder="Selling price ₹"><input name="unit_cost" type="number" step=".01" min="0" placeholder="Unit cost ₹"></div>
+<button type="submit">Save product idea</button></form><div class="small" id="productMessage"></div>
+</div>
+<div class="panel" id="approvals"><h2>Approval queue</h2><div id="approvalList" class="list">No pending actions.</div></div>
+<div class="panel" id="roadmap"><h2>AI departments</h2><div class="item"><span>Research & trend analyst</span><span class="pill">Planned</span></div><div class="item"><span>Design & mockup studio</span><span class="pill">Planned</span></div><div class="item"><span>SEO & listing manager</span><span class="pill">Planned</span></div><div class="item"><span>Pricing & finance manager</span><span class="pill">Foundation</span></div><div class="item"><span>Marketing & growth manager</span><span class="pill">Planned</span></div><div class="item"><span>Orders & customer operations</span><span class="pill">Planned</span></div></div>
+</section>
+<p class="small" style="margin-top:20px">Local development milestone · Demo mode does not connect to marketplaces or publish listings.</p>
+</main></div>
+<script>
+const $=id=>document.getElementById(id);
+async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opts});if(!r.ok)throw new Error(await r.text());return r.json()}
+async function refresh(){try{const [d,a,h]=await Promise.all([api('/api/dashboard'),api('/api/approvals'),api('/api/health')]);$('health').textContent='● '+h.status.toUpperCase();$('productsCount').textContent=d.products;$('publishedCount').textContent=d.published_products;$('ordersCount').textContent=d.orders;$('approvalsCount').textContent=d.pending_approvals;$('approvalList').innerHTML=a.length?a.map(x=>'<div class="item"><span>'+x.action_type+' · '+x.reason+'</span><span class="pill">'+x.status+'</span></div>').join(''):'No pending approvals.'}catch(e){$('health').textContent='● API unavailable'}}
+$('send').onclick=async()=>{const q=$('question').value.trim();if(!q)return;const log=$('chatlog');log.textContent+='\n\nYou: '+q+'\nAI: Thinking...';$('question').value='';try{const r=await api('/api/chat',{method:'POST',body:JSON.stringify({message:q})});log.textContent=log.textContent.replace('AI: Thinking...','AI ('+r.mode+'): '+r.answer)}catch(e){log.textContent+='\nUnable to reach the backend.'}log.scrollTop=log.scrollHeight};
+$('question').addEventListener('keydown',e=>{if(e.key==='Enter')$('send').click()});
+$('productForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);const body=Object.fromEntries(f);body.selling_price=body.selling_price?Number(body.selling_price):null;body.unit_cost=body.unit_cost?Number(body.unit_cost):null;try{await api('/api/products',{method:'POST',body:JSON.stringify(body)});$('productMessage').textContent='Saved.';e.target.reset();refresh()}catch(err){$('productMessage').textContent='Could not save: '+err.message}};
+refresh();
+</script></body></html>
