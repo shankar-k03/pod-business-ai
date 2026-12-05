@@ -2,10 +2,16 @@
 
 An owner-controlled AI operating system for a print-on-demand business.
 
-## Current milestone
-This repository starts with a working local dashboard/API foundation. It includes a business command center, product/order/finance summary endpoints, an approval queue, a chat endpoint, and SQLite persistence for local development.
+## Current build — milestone 2 foundation
+- Light dashboard with business overview and specialist department registry.
+- Product idea capture and product pipeline status tracking.
+- Product metrics can be entered individually; unavailable metrics stay unavailable rather than being assumed to be zero.
+- Unit profit and margin estimator with configurable fee assumptions.
+- Owner approval queue and audit log.
+- SQLite persistence for local development.
+- Optional OpenAI-compatible chat endpoint. Without a configured model, safe advisor mode reports only stored business facts.
 
-**It is not yet a fully autonomous live business.** Marketplace, supplier, payment, analytics and model integrations must be configured and tested before real operations.
+This is a development foundation, not yet a live autonomous store. Marketplace, supplier, analytics, payments and scheduled monitoring integrations are not connected.
 
 ## Run locally (Windows PowerShell)
 ```powershell
@@ -15,17 +21,23 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 uvicorn backend.main:app --reload
 ```
-Open http://127.0.0.1:8000. API docs: http://127.0.0.1:8000/docs
+Open http://127.0.0.1:8000. API documentation: http://127.0.0.1:8000/docs
 
-## AI configuration
-The app works in safe demo/advisor mode without an API key. To connect a local OpenAI-compatible model server (for example, Ollama), set `AI_BASE_URL`, `AI_MODEL`, and optionally `AI_API_KEY` in `.env`. No paid provider is required by default.
+## Run tests
+```powershell
+pytest -q
+```
 
-## Safety
-- Live publishing, price changes, discounts, refunds, ad spend, payments and deletion of live listings are approval-gated.
-- Never put secrets in Git. Use environment variables.
-- Do not treat demo data or AI-generated research as verified marketplace facts.
-- Connect only official APIs and respect each platform's terms.
-- Keep customer and order data private.
+## Optional AI model
+Set `AI_BASE_URL`, `AI_MODEL`, and optionally `AI_API_KEY` in `.env` for an OpenAI-compatible chat-completions endpoint. No provider is enabled by default. Do not commit API keys.
 
-## Planned modules
-Research, design assets, product lifecycle and 7-day evaluation, SEO/listing drafts, cost/profit calculator, marketing planner, orders/fulfilment, customer support drafts, finance, audit log, scheduled health checks, and integrations.
+## Product lifecycle
+The API supports controlled internal transitions through research, design, draft, approval and evaluation states. Publishing is deliberately blocked until a verified marketplace integration and owner approval exist. Archiving is not automatic; an archive request enters the approval queue.
+
+## Safety and deployment
+- Never put secrets in Git.
+- Live publishing, price changes, discounts, refunds, ad spend, payments and destructive actions require owner approval and verified integrations.
+- Approval decisions are recorded; the current demo does not execute external actions.
+- Use official APIs and follow marketplace/supplier terms.
+- The current app has no user authentication. Do not expose it publicly or store sensitive customer data until authentication, authorization, HTTPS, secure database configuration and backups are implemented.
+- SQLite is for local development / a single persistent host. A cloud multi-user deployment needs a managed database adapter and migrations.
