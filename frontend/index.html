@@ -2,26 +2,33 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>POD Business AI</title>
+<title>POD Business AI — Business Command Centre</title>
 <style>
-:root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#172033;background:#f5f7fb}
-*{box-sizing:border-box}body{margin:0}.shell{display:grid;grid-template-columns:235px 1fr;min-height:100vh}
-aside{background:#fff;border-right:1px solid #e7eaf1;padding:25px 18px}.brand{font-size:20px;font-weight:800;margin:0 0 26px}.brand span{color:#6758dc}
-nav a{display:block;padding:11px 13px;margin:5px 0;border-radius:10px;color:#586174;text-decoration:none;font-size:14px}nav a.active,nav a:hover{background:#efedff;color:#5545c9}
-main{padding:30px;max-width:1500px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px}
-h1{font-size:27px;margin:0 0 6px}h2{font-size:16px;margin:0 0 14px}.muted{color:#7c8495;font-size:13px}.status{background:#e9f8ef;color:#16834a;padding:8px 12px;border-radius:30px;font-size:12px}
-.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin-bottom:17px}.card,.panel{background:#fff;border:1px solid #e9ecf3;border-radius:15px;padding:19px;box-shadow:0 3px 12px #18294a08}
-.klabel{font-size:12px;color:#7d8596}.value{font-size:27px;font-weight:750;margin-top:9px}.layout{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin-top:16px}
-.chatlog{height:260px;overflow:auto;background:#fafbfe;border:1px solid #edf0f6;border-radius:10px;padding:12px;font-size:13px;white-space:pre-wrap}
-.chatrow{display:flex;gap:8px;margin-top:10px}input,textarea,select{font:inherit;border:1px solid #dfe3ec;border-radius:9px;padding:11px;width:100%;outline-color:#8175e8;background:#fff}
-button{border:0;background:#6558d8;color:#fff;padding:11px 16px;border-radius:9px;font-weight:650;cursor:pointer;white-space:nowrap}button:disabled{opacity:.5}
-form.gridform{display:grid;gap:9px}.small{font-size:12px;color:#82899a}.list{font-size:13px}.item{padding:11px 0;border-bottom:1px solid #eef0f5;display:flex;justify-content:space-between;gap:8px}
-.pill{font-size:11px;background:#f0efff;color:#5d50c6;padding:4px 8px;border-radius:20px;white-space:nowrap}
-table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #eef0f5}th{color:#7d8596;font-weight:600}
-.agentgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.agent{border:1px solid #edf0f6;border-radius:10px;padding:12px}.agent strong{font-size:13px}.agent p{font-size:12px;color:#7c8495;margin:6px 0 0}
-.notice{padding:10px 12px;background:#fff8e8;border:1px solid #f5e7bd;color:#75591b;border-radius:9px;font-size:12px;margin-top:12px}
-@media(max-width:900px){.shell{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid #e7eaf1;padding:14px}nav{display:flex;overflow:auto}.brand{margin-bottom:10px}.cards{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}.agentgrid{grid-template-columns:repeat(2,1fr)}main{padding:18px}}
-@media(max-width:520px){.agentgrid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}}
+:root{font-family:Inter,"Segoe UI",Arial,sans-serif;color:#172d31;background:#f4f8f4;--ink:#172d31;--muted:#738486;--teal:#32999a;--mint:#dff5ee;--line:#e6eeea;--card:#fffaf5}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#f3fbfa 0%,#f7f8ef 55%,#fffaf4 100%);min-height:100vh}
+.shell{display:block;min-height:100vh}aside{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px clamp(18px,5vw,76px);background:rgba(225,247,243,.94);border:1px solid #d7ece7;border-radius:0 0 28px 28px;box-shadow:0 8px 28px #426e6810;backdrop-filter:blur(14px)}
+.brand{font-size:20px;font-weight:800;letter-spacing:-.5px;margin:0;white-space:nowrap}.brand span{color:#278f91}
+nav{display:flex;align-items:center;gap:7px;flex-wrap:wrap}nav a{display:inline-flex;align-items:center;padding:10px 15px;margin:0;border-radius:24px;color:#40585a;text-decoration:none;font-size:13px;font-weight:600;transition:.2s}nav a.active,nav a:hover{background:#20383a;color:white}
+aside .small{display:none}main{padding:30px clamp(18px,5vw,76px) 54px;max-width:1600px;width:100%;margin:auto}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:4px 0 24px}
+h1{font-size:clamp(25px,3vw,34px);letter-spacing:-1.1px;margin:0 0 6px;color:#142c30}h2{font-size:17px;letter-spacing:-.35px;margin:0 0 15px;color:#1c3639}.muted{color:#718487;font-size:13px}.status{background:#e4f5e9;color:#21804e;padding:9px 14px;border-radius:30px;font-size:12px;font-weight:700}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:16px}.card,.panel{background:rgba(255,253,249,.92);border:1px solid #e7ece6;border-radius:22px;padding:21px;box-shadow:0 8px 26px #243d3510}
+.card{min-height:112px;position:relative;overflow:hidden}.card:after{content:"";position:absolute;width:78px;height:78px;border-radius:50%;background:#dff4ee;right:-27px;top:-30px;opacity:.65}
+.klabel{font-size:12px;color:#78898a;font-weight:600}.value{font-size:28px;font-weight:760;letter-spacing:-.8px;margin-top:12px;color:#1c4243}
+.layout{display:grid;grid-template-columns:1.2fr 1fr;gap:17px;margin-top:16px;align-items:start}
+.chatlog{height:260px;overflow:auto;background:#f5faf7;border:1px solid #e4eee8;border-radius:15px;padding:14px;font-size:13px;white-space:pre-wrap;line-height:1.6}
+.chatrow{display:flex;gap:8px;margin-top:10px}input,textarea,select{font:inherit;border:1px solid #dce8e2;border-radius:12px;padding:12px 14px;width:100%;outline-color:#55a9a2;background:#fffefa;color:#20383a}
+button{border:0;background:#2f9696;color:white;padding:11px 17px;border-radius:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:transform .18s,box-shadow .18s}button:hover{transform:translateY(-1px);box-shadow:0 6px 14px #278f9128}button:disabled{opacity:.5}
+form.gridform{display:grid;gap:10px}.small{font-size:12px;color:#819091;line-height:1.55}.list{font-size:13px}.item{padding:12px 0;border-bottom:1px solid #edf1ec;display:flex;justify-content:space-between;gap:8px}
+.pill{font-size:11px;background:#e5f4ef;color:#317f78;padding:5px 9px;border-radius:20px;white-space:nowrap;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:12px 9px;border-bottom:1px solid #edf1ec}th{color:#7c8d8c;font-weight:700}
+.agentgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.agent{border:1px solid #e6eee8;border-radius:15px;padding:14px;background:#fffefa}.agent strong{font-size:13px}.agent p{font-size:12px;color:#7c8d8c;margin:7px 0 10px;line-height:1.5}
+.notice{padding:12px 14px;background:#fff7e7;border:1px solid #f3e6c8;color:#80652c;border-radius:13px;font-size:12px;margin-top:12px}
+#loginGate{background:linear-gradient(135deg,#e1f6f1,#f8f7ed)!important}#loginGate .panel{border-radius:26px;box-shadow:0 18px 55px #244b421a}#loginGate button{width:100%}
+#assistant{background:linear-gradient(160deg,#fffefa,#f0faf6)}#reports .layout{grid-template-columns:1fr 1fr}
+@media(max-width:1050px){aside{padding:14px 22px;gap:12px;flex-wrap:wrap}nav{order:3;width:100%;overflow:auto;flex-wrap:nowrap}nav a{white-space:nowrap}.cards{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:760px){.layout{grid-template-columns:1fr}.agentgrid{grid-template-columns:repeat(2,1fr)}main{padding:22px 16px 40px}.top{align-items:flex-start;flex-direction:column}}
+@media(max-width:520px){.agentgrid{grid-template-columns:1fr}.cards{gap:10px}.card,.panel{padding:16px;border-radius:17px}.value{font-size:24px}aside{border-radius:0 0 18px 18px}.chatrow{flex-wrap:wrap}}
 </style>
 </head>
 <body>
@@ -37,7 +44,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 </nav><p class="small">Owner-controlled workspace · v0.2</p></aside>
 <main>
 <div class="top"><div><h1>Business command center</h1><div class="muted">Plan, track and improve your print-on-demand business.</div></div><div style="display:flex;align-items:center;gap:10px"><div class="status" id="health">● Connecting</div><button type="button" id="logoutBtn" style="background:#eef0fb;color:#5146b5">Sign out</button></div></div>
-<section class="cards" id="overview">
+<section class="panel" id="channels" style="margin:0 0 17px;background:linear-gradient(110deg,#e9f8f3,#fffaf0)"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h2 style="margin-bottom:4px">Sales channels</h2><div class="small">Connect marketplace accounts when integrations are ready. No channel sales are fabricated.</div></div><span class="pill">Integrations not connected</span></div><div class="cards" style="margin:15px 0 0;grid-template-columns:repeat(4,minmax(0,1fr))"><div class="card"><strong style="font-size:18px">S Shopify</strong><div class="small" style="margin-top:9px">Awaiting connection</div></div><div class="card"><strong style="font-size:18px">a Amazon</strong><div class="small" style="margin-top:9px">Awaiting connection</div></div><div class="card"><strong style="font-size:18px">e eBay</strong><div class="small" style="margin-top:9px">Awaiting connection</div></div><div class="card"><strong style="font-size:18px">E Etsy</strong><div class="small" style="margin-top:9px">Awaiting connection</div></div></div></section>\n<section class="cards" id="overview">
 <div class="card"><div class="klabel">Products</div><div class="value" id="productsCount">—</div></div>
 <div class="card"><div class="klabel">Published products</div><div class="value" id="publishedCount">—</div></div>
 <div class="card"><div class="klabel">Orders recorded</div><div class="value" id="ordersCount">—</div></div>
