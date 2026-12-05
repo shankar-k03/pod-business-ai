@@ -82,3 +82,22 @@ def test_rejects_unknown_table_and_masks_http_failure():
         store.list("products")
     assert "top-secret" not in str(error.value)
     assert "HTTP 401" in str(error.value)
+
+
+def test_new_secret_key_is_sent_only_as_apikey():
+    fake = FakeClient([FakeResponse(data=[{"id": 1}])])
+    store = SupabaseRestStore("https://example.supabase.co", "sb_secret_new_key", client=fake)
+    store.list("products")
+    headers = fake.calls[0][2]["headers"]
+    assert headers["apikey"] == "sb_secret_new_key"
+    assert "Authorization" not in headers
+
+
+def test_legacy_service_role_key_keeps_bearer_header():
+    fake = FakeClient([FakeResponse(data=[{"id": 1}])])
+    legacy = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.signature"
+    store = SupabaseRestStore("https://example.supabase.co", legacy, client=fake)
+    store.list("products")
+    headers = fake.calls[0][2]["headers"]
+    assert headers["apikey"] == legacy
+    assert headers["Authorization"] == "Bearer " + legacy

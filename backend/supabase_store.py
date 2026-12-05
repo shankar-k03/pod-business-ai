@@ -65,10 +65,14 @@ class SupabaseRestStore:
     ) -> list[dict[str, Any]]:
         headers = {
             "apikey": self.key,
-            "Authorization": f"Bearer {self.key}",
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
+        # New sb_secret_* keys are API keys, not JWTs. Sending one as a
+        # Bearer token makes Supabase attempt JWT validation and reject it.
+        # Legacy service_role keys are JWTs and still require Authorization.
+        if not self.key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {self.key}"
         if returning:
             headers["Prefer"] = "return=representation"
         try:
