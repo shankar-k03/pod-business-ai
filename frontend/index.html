@@ -36,9 +36,15 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 <div class="card"><div class="klabel">Orders recorded</div><div class="value" id="ordersCount">—</div></div>
 <div class="card"><div class="klabel">Pending approvals</div><div class="value" id="approvalsCount">—</div></div>
 </section>
+<section class="cards" style="margin-top:14px">
+<div class="card"><div class="klabel">Recorded revenue</div><div class="value" id="revenueValue">₹—</div></div>
+<div class="card"><div class="klabel">Estimated profit</div><div class="value" id="profitValue">₹—</div></div>
+<div class="card"><div class="klabel">Average order value</div><div class="value" id="aovValue">₹—</div></div>
+<div class="card"><div class="klabel">Profit margin</div><div class="value" id="marginValue">—</div></div>
+</section>
 <section class="layout">
 <div class="panel" id="assistant"><h2>AI Command Center</h2><div class="small">Ask for business summaries and decisions. Answers use recorded data; unknown facts stay unknown.</div>
-<div class="chatlog" id="chatlog">POD Business AI is ready. Ask: “Give me a business status report.”</div>
+<div class="chatrow" style="justify-content:flex-end"><button type="button" id="reloadChat" style="background:#eef0fb;color:#5146b5">Load saved chat</button></div><div class="chatlog" id="chatlog">Loading saved conversation…</div>
 <div class="chatrow"><input id="question" placeholder="Ask your business AI..." maxlength="4000"><button id="send">Send</button></div>
 </div>
 <div class="panel" id="products"><h2>Add a product idea</h2><form class="gridform" id="productForm">
@@ -77,7 +83,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 </div>
 <div class="panel" id="approvals"><h2>Owner approval queue</h2><div id="approvalList" class="list">Loading…</div><div class="small" style="margin-top:8px">Approvals record decisions only. No external action is executed by this demo.</div></div>
 </section>
-<section class="panel" id="departments" style="margin-top:16px"><h2>Specialist departments</h2><div class="small" style="margin-bottom:12px">Role registry is ready; live tools and integrations will be connected in later milestones.</div><div class="agentgrid" id="agentGrid">Loading departments…</div></section>
+<section class="panel" id="reports" style="margin-top:16px"><h2>Business performance report</h2><div class="small" style="margin-bottom:12px">Calculated from recorded orders and verified product metrics only.</div><div class="layout" style="margin-top:0"><div><h2>Order status</h2><div id="orderStatusReport" class="list">Loading…</div></div><div><h2>Product performance</h2><div id="topProductsReport" class="list">Loading…</div></div></div><h2 style="margin-top:16px">Verified product metrics</h2><div id="metricCoverage" class="small">Loading…</div></section>
+<section class="panel" id="departments" style="margin-top:16px"><h2>Specialist departments</h2><div class="small" style="margin-bottom:12px">Ten role-specific workflows use the configured model router. Each produces a reviewable draft; no external actions run automatically.</div><div class="agentgrid" id="agentGrid">Loading departments…</div></section>
 <p class="small" style="margin-top:20px">Development build · No marketplace publishing, supplier ordering or payment integration is active.</p>
 </main></div>
 <script>
@@ -86,12 +93,16 @@ async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Typ
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function refresh(){
  try{
-  const [d,a,h,p,ag,history,orders]=await Promise.all([api('/api/dashboard'),api('/api/approvals'),api('/api/health'),api('/api/products'),api('/api/agents'),api('/api/agent/history'),api('/api/orders')]);
+  const [d,a,h,p,ag,history,orders,report]=await Promise.all([api('/api/dashboard'),api('/api/approvals'),api('/api/health'),api('/api/products'),api('/api/agents'),api('/api/agent/history'),api('/api/orders'),api('/api/reports/overview')]);
   $('health').textContent='● '+h.status.toUpperCase();$('productsCount').textContent=d.products;$('publishedCount').textContent=d.published_products;$('ordersCount').textContent=d.orders;$('approvalsCount').textContent=d.pending_approvals;
+  $('revenueValue').textContent='₹'+Number(report.revenue).toFixed(2);$('profitValue').textContent='₹'+Number(report.profit).toFixed(2);$('aovValue').textContent='₹'+Number(report.average_order_value).toFixed(2);$('marginValue').textContent=report.profit_margin_percent==null?'—':Number(report.profit_margin_percent).toFixed(1)+'%';
+  $('orderStatusReport').innerHTML=Object.keys(report.order_statuses).length?Object.entries(report.order_statuses).map(([k,v])=>'<div class="item"><span>'+esc(k)+'</span><strong>'+v+'</strong></div>').join(''):'No orders recorded.';
+  $('topProductsReport').innerHTML=report.top_products.length?report.top_products.map(x=>'<div class="item"><span>'+esc(x.product_name)+'<br><span class="small">'+x.orders+' orders · profit ₹'+Number(x.profit).toFixed(2)+'</span></span><strong>₹'+Number(x.revenue).toFixed(2)+'</strong></div>').join(''):'No product sales data.';
+  $('metricCoverage').textContent='Views: '+report.known_metrics.views+' across '+report.known_metrics.products_with_views+' products · Clicks: '+report.known_metrics.clicks+' across '+report.known_metrics.products_with_clicks+' products · Sales: '+report.known_metrics.sales+' across '+report.known_metrics.products_with_sales+' products. '+report.data_note;
   $('productRows').innerHTML=p.length?p.map(x=>'<tr><td><strong>'+esc(x.name)+'</strong></td><td>'+esc(x.niche||'—')+'</td><td><span class="pill">'+esc(x.status)+'</span></td><td>'+(x.selling_price==null?'—':esc(x.currency)+' '+Number(x.selling_price).toFixed(2))+'</td><td>'+(x.views_available?esc(x.views):'Unavailable')+'</td><td>'+(x.clicks_available?esc(x.clicks):'Unavailable')+'</td><td>'+(x.sales_available?esc(x.sales):'Unavailable')+'</td><td><button type="button" data-edit-product="'+x.id+'">Edit</button> <button type="button" data-delete-product="'+x.id+'" style="background:#b94b55">Delete</button></td></tr>').join(''):'<tr><td colspan="8">No products yet. Add your first idea above.</td></tr>';
   $('approvalList').innerHTML=a.length?a.map(x=>'<div class="item"><span><strong>'+esc(x.action_type)+'</strong><br>'+esc(x.reason)+'</span><span class="pill">'+esc(x.status)+'</span></div>').join(''):'No approval requests.';
   $('orderRows').innerHTML=orders.length?orders.map(x=>'<tr><td>'+esc(x.product_name)+'</td><td>'+esc(x.status)+'</td><td>₹'+Number(x.revenue).toFixed(2)+'</td><td>₹'+Number(x.cost).toFixed(2)+'</td><td>₹'+(Number(x.revenue)-Number(x.cost)).toFixed(2)+'</td><td><button type="button" data-edit-order="'+x.id+'">Update status</button></td></tr>').join(''):'<tr><td colspan="6">No orders recorded yet.</td></tr>';
-  $('agentGrid').innerHTML=ag.agents.map(x=>'<div class="agent"><strong>'+esc(x.name)+'</strong><p>'+esc(x.responsibilities.join(' · '))+'</p><span class="pill">'+esc(x.status)+'</span></div>').join('');
+  $('agentGrid').innerHTML=ag.agents.map(x=>'<div class="agent"><strong>'+esc(x.name)+'</strong><p>'+esc(x.responsibilities.join(' · '))+'</p><span class="pill">'+esc(x.execution_status||x.status)+'</span></div>').join('');
   $('agentHistory').innerHTML=history.length?history.map(x=>'<div class="item"><span><strong>'+esc(x.department.toUpperCase())+'</strong><br>'+esc(x.task)+'<br><span class="small">'+esc(x.created_at)+' · '+esc(x.mode)+'</span></span><span class="pill">'+esc(x.status)+'</span></div>').join(''):'No specialist drafts yet.';
  }catch(e){$('health').textContent='● API unavailable';$('productRows').innerHTML='<tr><td colspan="7">Could not load data.</td></tr>'}
 }
@@ -99,9 +110,11 @@ $('productRows').addEventListener('click',async e=>{const del=e.target.closest('
 $('orderRows').addEventListener('click',async e=>{const b=e.target.closest('[data-edit-order]');if(!b)return;const status=prompt('New order status: NEW, PROCESSING, SHIPPED, DELIVERED, CANCELLED, REFUNDED');if(!status)return;try{await api('/api/orders/'+b.dataset.editOrder,{method:'PATCH',body:JSON.stringify({status})});refresh()}catch(err){alert(err.message)}});
 $('orderForm').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.target));values.revenue=Number(values.revenue);values.cost=Number(values.cost);if(!values.external_id)delete values.external_id;try{await api('/api/orders',{method:'POST',body:JSON.stringify(values)});$('orderMessage').textContent='Order recorded.';e.target.reset();refresh()}catch(err){$('orderMessage').textContent='Could not save order: '+err.message}};
 $('agentForm').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.target));if(!values.department)delete values.department;const target=$('agentTaskResult');target.textContent='Creating draft…';try{const r=await api('/api/agent/execute',{method:'POST',body:JSON.stringify(values)});target.textContent=r.department.toUpperCase()+' · '+r.mode+'\\n\\n'+r.output;refresh()}catch(err){target.textContent='Could not create task: '+err.message}};
-$('send').onclick=async()=>{const q=$('question').value.trim();if(!q)return;const log=$('chatlog');log.textContent+='\n\nYou: '+q+'\nAI: Thinking...';$('question').value='';try{const r=await api('/api/chat',{method:'POST',body:JSON.stringify({message:q})});log.textContent=log.textContent.replace('AI: Thinking...','AI ('+r.mode+'): '+r.answer)}catch(e){log.textContent+='\nUnable to reach the backend: '+e.message}log.scrollTop=log.scrollHeight};
+async function loadChatHistory(){try{const rows=await api('/api/chat/history');$('chatlog').textContent=rows.length?rows.map(x=>(x.role==='user'?'You: ':'AI'+(x.mode?' ('+x.mode+')':'')+': ')+x.content).join('\\n\\n'):'POD Business AI is ready. Your messages and replies will be saved here.';$('chatlog').scrollTop=$('chatlog').scrollHeight}catch(e){$('chatlog').textContent='Could not load saved chat: '+e.message}}
+$('reloadChat').onclick=loadChatHistory;
+$('send').onclick=async()=>{const q=$('question').value.trim();if(!q)return;const log=$('chatlog');log.textContent+='\\n\\nYou: '+q+'\\nAI: Thinking...';$('question').value='';try{const r=await api('/api/chat',{method:'POST',body:JSON.stringify({message:q})});log.textContent=log.textContent.replace('AI: Thinking...','AI ('+r.mode+'): '+r.answer)}catch(e){log.textContent+='\\nUnable to reach the backend: '+e.message}log.scrollTop=log.scrollHeight};
 $('question').addEventListener('keydown',e=>{if(e.key==='Enter')$('send').click()});
 $('productForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);const body=Object.fromEntries(f);body.selling_price=body.selling_price?Number(body.selling_price):null;body.unit_cost=body.unit_cost?Number(body.unit_cost):null;try{await api('/api/products',{method:'POST',body:JSON.stringify(body)});$('productMessage').textContent='Product idea saved.';e.target.reset();refresh()}catch(err){$('productMessage').textContent='Could not save: '+err.message}};
 $('profitForm').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.target));const params=new URLSearchParams(values);try{const r=await api('/api/finance/profit-estimate?'+params);$('profitResult').textContent='Estimated profit: ₹'+r.estimated_profit.toFixed(2)+' · Margin: '+(r.profit_margin_percent==null?'N/A':r.profit_margin_percent.toFixed(2)+'%')+' · Estimated fees: ₹'+r.estimated_fees.toFixed(2)}catch(err){$('profitResult').textContent='Could not calculate: '+err.message}};
-refresh();
+refresh();loadChatHistory();
 </script></body></html>

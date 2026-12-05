@@ -124,7 +124,60 @@ def health():
 @app.get("/api/agents")
 def list_agents():
     from backend.agents import AGENTS
-    return {"manager": "CEO / Central Business Manager", "agents": AGENTS}
+    configured = bool(os.getenv("NVIDIA_API_KEY", "").strip())
+    return {
+        "manager": "CEO / Central Business Manager",
+        "execution": "shared_model_with_specialist_prompts" if configured else "prompt_ready_model_not_configured",
+        "agents": [{**agent, "execution_status": "model_connected" if configured else "awaiting_model_key"}
+                   for agent in AGENTS],
+    }
+
+
+def build_business_report() -> dict[str, Any]:
+    products = store.list("products", limit=500)
+    orders = store.list("orders", limit=1000)
+    revenue = sum(float(row.get("revenue") or 0) for row in orders)
+    costs = sum(float(row.get("cost") or 0) for row in orders)
+    profit = revenue - costs
+    statuses: dict[str, int] = {}
+    product_sales: dict[str, dict[str, Any]] = {}
+    for order in orders:
+        status = str(order.get("status") or "UNKNOWN").upper()
+        statuses[status] = statuses.get(status, 0) + 1
+        name = str(order.get("product_name") or "Unknown product")
+        item = product_sales.setdefault(name, {"product_name": name, "orders": 0, "revenue": 0.0, "cost": 0.0})
+        item["orders"] += 1
+        item["revenue"] += float(order.get("revenue") or 0)
+        item["cost"] += float(order.get("cost") or 0)
+    top_products = sorted(
+        [{**item, "profit": item["revenue"] - item["cost"]} for item in product_sales.values()],
+        key=lambda item: item["revenue"], reverse=True,
+    )[:8]
+    pipeline: dict[str, int] = {}
+    for product in products:
+        status = str(product.get("status") or "UNKNOWN")
+        pipeline[status] = pipeline.get(status, 0) + 1
+    known_views = sum(int(p.get("views") or 0) for p in products if p.get("views_available"))
+    known_clicks = sum(int(p.get("clicks") or 0) for p in products if p.get("clicks_available"))
+    known_sales = sum(int(p.get("sales") or 0) for p in products if p.get("sales_available"))
+    return {
+        "currency": "INR", "order_statuses": statuses, "product_pipeline": pipeline,
+        "top_products": top_products, "known_metrics": {
+            "views": known_views, "clicks": known_clicks, "sales": known_sales,
+            "products_with_views": sum(1 for p in products if p.get("views_available")),
+            "products_with_clicks": sum(1 for p in products if p.get("clicks_available")),
+            "products_with_sales": sum(1 for p in products if p.get("sales_available")),
+        },
+        "average_order_value": revenue / len(orders) if orders else 0,
+        "profit_margin_percent": (profit / revenue * 100) if revenue else None,
+        "orders_recorded": len(orders), "revenue": revenue, "costs": costs, "profit": profit,
+        "data_note": "Reports include only records entered in this app; marketplace analytics are not connected.",
+    }
+
+
+@app.get("/api/reports/overview")
+def reports_overview():
+    return build_business_report()
 
 
 @app.get("/api/dashboard")
@@ -141,6 +194,8 @@ def dashboard():
         "products": products, "published_products": active, "orders": orders,
         "revenue": revenue, "estimated_profit": revenue - costs,
         "pending_approvals": pending, "recent_products": recent, "lifecycle": lifecycle,
+        "average_order_value": revenue / orders if orders else 0,
+        "profit_margin_percent": ((revenue - costs) / revenue * 100) if revenue else None,
     }
 
 
@@ -360,6 +415,30 @@ async def ask_configured_model(message: str) -> str | None:
     return result.content if result else None
 
 
+@app.get("/api/chat/history")
+def chat_history():
+    rows = store.list("audit_log", limit=100, filters={"action": "eq.chat.turn"})
+    history = []
+    for row in reversed(rows):
+        try:
+            details = json.loads(row.get("details") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if details.get("user_message"):
+            history.append({"role": "user", "content": details["user_message"], "created_at": row["created_at"]})
+        if details.get("assistant_message"):
+            history.append({"role": "assistant", "content": details["assistant_message"],
+                            "mode": details.get("mode"), "created_at": row["created_at"]})
+    return history[-100:]
+
+
+@app.delete("/api/chat/history")
+def clear_chat_history():
+    # Chat turns are immutable audit records. This endpoint intentionally does not
+    # delete audit history; the UI can start a fresh view without erasing audit data.
+    return {"cleared": False, "message": "Chat history is retained in the audit log for traceability."}
+
+
 @app.post("/api/chat")
 async def chat(body: ChatIn):
     question = body.message.strip()
@@ -370,7 +449,6 @@ async def chat(body: ChatIn):
         "pending_approvals": store.count("approvals", {"status": "eq.PENDING"}),
         "product_statuses": statuses,
     }
-    audit("assistant", "chat.message", {"message": question[:500]})
     model_answer = await ask_configured_model(
         "User question: " + question +
         "\nCurrent database summary (not external market research): " + json.dumps(summary)
@@ -382,10 +460,11 @@ async def chat(body: ChatIn):
         f"Product pipeline: {json.dumps(summary['product_statuses'])}.\n\n"
         "Add verified product and order data. No market, sales or competitor facts are invented."
     )
-    return {
-        "answer": answer, "mode": "connected_model" if model_answer else "safe_advisor",
-        "business_context": summary,
-    }
+    mode = "connected_model" if model_answer else "safe_advisor"
+    store.audit("owner", "chat.turn", {
+        "user_message": question, "assistant_message": answer, "mode": mode,
+    }, now())
+    return {"answer": answer, "mode": mode, "business_context": summary}
 
 
 @app.get("/api/audit")
@@ -394,21 +473,12 @@ def get_audit():
 
 
 async def ask_agent_model(department: str, task: str, business_context: str) -> str | None:
-    from backend.agents import AGENTS
-    role = next((item for item in AGENTS if item["id"] == department), None)
-    role_description = role["name"] + ": " + "; ".join(role["responsibilities"]) if role else "CEO / Central Business Manager"
-    system = (
-        "You are a specialist inside POD Business AI. Your role is " + role_description + ". "
-        "Produce practical work for a print-on-demand business. Separate verified facts, assumptions and unknowns. "
-        "Never fabricate market trends, competitors, supplier costs, platform rules, views, clicks, sales or orders. "
-        "If external research is needed without sources, provide a research plan and say it is unverified. "
-        "Create drafts only. Never publish, change live prices, spend money, contact customers, issue refunds, "
-        "order stock or delete/unpublish live listings. Return clear headings and actionable steps."
-    )
+    from backend.manager import build_specialist_system_prompt
+    system = build_specialist_system_prompt(department)
     routine = {"design", "seo", "marketing", "support", "product"}
     result = await generate_model(
         [{"role": "system", "content": system},
-         {"role": "user", "content": "Task:\n" + task + "\n\nBusiness context:\n" + business_context}],
+         {"role": "user", "content": "OWNER TASK:\\n" + task + "\\n\\nBUSINESS CONTEXT:\\n" + business_context}],
         task_class="routine" if department in routine else "complex",
     )
     return result.content if result else None
