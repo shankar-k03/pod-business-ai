@@ -64,6 +64,11 @@ def init_db() -> None:
           id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
           details TEXT NOT NULL, created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS agent_runs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, department TEXT NOT NULL, task TEXT NOT NULL,
+          output TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'DRAFT',
+          created_at TEXT NOT NULL
+        );
         """)
         # Additive migrations keep existing local databases intact.
         columns = {r["name"] for r in conn.execute("PRAGMA table_info(products)")}
@@ -122,6 +127,11 @@ class ApprovalCreateIn(BaseModel):
     action_type: str = Field(min_length=1, max_length=80)
     payload: dict[str, Any]
     reason: str = Field(min_length=1, max_length=1000)
+
+
+class AgentTaskIn(BaseModel):
+    task: str = Field(min_length=3, max_length=4000)
+    department: str | None = Field(default=None, max_length=40)
 
 
 @app.get("/")
@@ -355,3 +365,78 @@ async def chat(body: ChatIn):
 def get_audit():
     with db() as conn:
         return [dict(x) for x in conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 100")]
+
+
+
+async def ask_agent_model(department: str, task: str, business_context: str) -> str | None:
+    base = os.getenv("AI_BASE_URL", "").strip().rstrip("/")
+    model = os.getenv("AI_MODEL", "").strip()
+    if not base or not model:
+        return None
+    from backend.agents import AGENTS
+    role = next((item for item in AGENTS if item["id"] == department), None)
+    role_description = role["name"] + ": " + "; ".join(role["responsibilities"]) if role else "CEO / Central Business Manager"
+    system = (
+        "You are a specialist inside POD Business AI. Your role is " + role_description + ". "
+        "Produce useful, practical work for a print-on-demand business. Separate verified facts, "
+        "assumptions and unknowns. Never fabricate current market trends, competitors, supplier costs, "
+        "platform rules, views, clicks, sales or orders. If external research is needed but no source "
+        "is supplied, provide a research plan and clearly say it is unverified. Create drafts only. "
+        "Never publish, change live prices, spend money, contact customers, issue refunds, order stock "
+        "or delete/unpublish live listings. Return clear headings and actionable steps."
+    )
+    try:
+        async with httpx.AsyncClient(timeout=float(os.getenv("AI_TIMEOUT_SECONDS", "45"))) as client:
+            response = await client.post(base + "/chat/completions",
+                headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + os.getenv("AI_API_KEY", "").strip()} if os.getenv("AI_API_KEY", "").strip() else {})},
+                json={"model": model, "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": "Task:\\n" + task + "\\n\\nBusiness context:\\n" + business_context}
+                ]})
+            response.raise_for_status()
+            return response.json()["choices"][0]["message"]["content"]
+    except Exception as exc:
+        return "Model unavailable (" + type(exc).__name__ + "). Configure AI_BASE_URL and AI_MODEL. No external action was taken."
+
+
+@app.post("/api/agent/execute")
+async def execute_agent_task(body: AgentTaskIn):
+    from backend.manager import route_task, build_agent_context
+    try:
+        department = route_task(body.task, body.department)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    with db() as conn:
+        snapshot = {
+            "product_count": conn.execute("SELECT COUNT(*) FROM products").fetchone()[0],
+            "product_pipeline": {r["status"]: r["n"] for r in conn.execute("SELECT status,COUNT(*) n FROM products GROUP BY status")},
+            "recent_products": [dict(r) for r in conn.execute("SELECT id,name,niche,status,selling_price,unit_cost,views,clicks,sales,views_available,clicks_available,sales_available FROM products ORDER BY id DESC LIMIT 12")],
+            "order_count": conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0],
+            "recorded_revenue": conn.execute("SELECT COALESCE(SUM(revenue),0) FROM orders").fetchone()[0],
+            "pending_approvals": conn.execute("SELECT COUNT(*) FROM approvals WHERE status='PENDING'").fetchone()[0],
+        }
+    context = build_agent_context(snapshot)
+    output = await ask_agent_model(department, body.task, context)
+    mode = "connected_model" if output else "template_mode"
+    if output is None:
+        output = (
+            "## " + department.title() + " task brief\\n\\n"
+            "**Task:** " + body.task + "\\n\\n"
+            "**Available business context:** " + json.dumps(snapshot, ensure_ascii=False) + "\\n\\n"
+            "**Next step:** Connect an OpenAI-compatible model using AI_BASE_URL and AI_MODEL to generate a full specialist draft. "
+            "No external research or business action was performed."
+        )
+    with db() as conn:
+        cur = conn.execute("INSERT INTO agent_runs(department,task,output,mode,status,created_at) VALUES(?,?,?,?,?,?)",
+                           (department, body.task, output, mode, "DRAFT", now()))
+        audit(conn, "assistant", "agent.task_created", {"run_id": cur.lastrowid, "department": department, "mode": mode})
+        conn.commit()
+        return {"id": cur.lastrowid, "department": department, "task": body.task,
+                "output": output, "mode": mode, "status": "DRAFT",
+                "message": "Draft created. Review it before using it in your business."}
+
+
+@app.get("/api/agent/history")
+def agent_history():
+    with db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM agent_runs ORDER BY id DESC LIMIT 50")]
