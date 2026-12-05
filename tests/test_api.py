@@ -310,3 +310,17 @@ def test_viewer_can_log_out(monkeypatch, tmp_path):
     client.post("/api/auth/login", json={"password": "viewer-logout-password"})
     assert client.post("/api/auth/logout").status_code == 200
     assert client.get("/api/products").status_code == 401
+
+
+def test_owner_login_rate_limit_and_tampered_session(monkeypatch, tmp_path):
+    monkeypatch.setenv("OWNER_PASSWORD", "secure-test-password")
+    monkeypatch.setenv("SESSION_SECRET", "secure-test-session-secret-at-least-thirty-two")
+    monkeypatch.setenv("OWNER_ROLE", "owner")
+    client = make_client(monkeypatch, tmp_path)
+    for _ in range(8):
+        assert client.post("/api/auth/login", json={"password": "wrong-password"}).status_code == 401
+    assert client.post("/api/auth/login", json={"password": "secure-test-password"}).status_code == 429
+    client = make_client(monkeypatch, tmp_path)
+    assert client.post("/api/auth/login", json={"password": "secure-test-password"}).status_code == 200
+    client.cookies.set("pod_owner_session", "tampered.payload")
+    assert client.get("/api/products").status_code == 401

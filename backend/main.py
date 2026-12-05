@@ -47,6 +47,9 @@ ROLE_PERMISSIONS = {
     "viewer": {"read"},
 }
 OWNER_ROLE = os.getenv("OWNER_ROLE", "owner").strip().lower()
+_LOGIN_FAILURES: dict[str, list[float]] = {}
+_LOGIN_WINDOW_SECONDS = 900
+_LOGIN_MAX_FAILURES = 8
 
 
 def _auth_configured() -> bool:
@@ -121,9 +124,18 @@ def owner_login(body: LoginIn, request: Request):
     secret = _session_secret()
     if not configured_password or not secret:
         raise HTTPException(503, "Owner login is not configured. Set OWNER_PASSWORD and SESSION_SECRET.")
+    client_ip = request.client.host if request.client else "unknown"
+    current_time = time.time()
+    recent_failures = [stamp for stamp in _LOGIN_FAILURES.get(client_ip, [])
+                       if current_time - stamp < _LOGIN_WINDOW_SECONDS]
+    _LOGIN_FAILURES[client_ip] = recent_failures
+    if len(recent_failures) >= _LOGIN_MAX_FAILURES:
+        raise HTTPException(429, "Too many failed sign-in attempts. Try again in 15 minutes.")
     if not secrets.compare_digest(body.password.encode(), configured_password.encode()):
-        audit("security", "auth.login_failed", {"ip": request.client.host if request.client else "unknown"})
+        _LOGIN_FAILURES[client_ip].append(current_time)
+        audit("security", "auth.login_failed", {"ip": client_ip})
         raise HTTPException(401, "Incorrect password.")
+    _LOGIN_FAILURES.pop(client_ip, None)
     role = OWNER_ROLE if OWNER_ROLE in ROLE_PERMISSIONS else "owner"
     expires = int(time.time()) + max(300, min(SESSION_TTL_SECONDS, 604800))
     payload = f"{expires}:{role}"
